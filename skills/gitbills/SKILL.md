@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.1.0
+version: 0.2.0
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]
@@ -25,6 +25,7 @@ credentials. It does not judge whether the change is good: that stays with you a
 - When the repository has an `AGENTS.md` (or `.github/AGENTS.md`) that may say how agents may contribute.
 - When the GitBills plugin's guardrail answered "GitBills Pre-PR Guardrail blocked `gh pr create`": it names the
   problems; this skill is how you find all of them and fix them.
+- When verifying a signed Bill-of-Exchange endorsement hop or chain offline (`gitbills_verify_bill`).
 
 ## Prerequisites
 
@@ -39,7 +40,7 @@ With the plugin, call the `gitbills_preflight` tool with `base` set to the pull 
 `origin/main`), and with the `title` and `body` you mean to use. Without it, run this with `terminal` from the
 repository's root, on the pull request's branch:
 
-    uvx --from gitbills==0.2.0 gitbills preflight --base origin/main --title 'TITLE' --body "$(cat <<'GITBILLS_BODY'
+    uvx --from gitbills==0.4.0 gitbills preflight --base origin/main --title 'TITLE' --body "$(cat <<'GITBILLS_BODY'
     BODY
     GITBILLS_BODY
     )"
@@ -66,7 +67,9 @@ merge base with the upstream (else origin) default branch.
 
 The tool returns the same verdict, `risk_grade` (A to F), `findings` (most severe first, each with its remediation)
 and `markdown_receipt`. The command's `--markdown` prints the two-line receipt; `--json` prints the whole report
-(`gitbills-preflight/1`).
+(`gitbills-preflight/1`). For signed Bill-of-Exchange payloads, call `gitbills_verify_bill` with `bill` set to the JSON
+hop or chain: it checks secp256k1 Schnorr signatures, SHA-256 hash links, holder continuity, circular par set-off
+(`loop_closed`) and `velocity_multiplier` offline, without network calls.
 
 ## Procedure
 

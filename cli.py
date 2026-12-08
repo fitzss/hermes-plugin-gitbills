@@ -9,6 +9,7 @@ import os
 import sys
 
 from . import checkout, gitbills_guard, tools
+from .gb_core.bill import format_endorse_verify_terminal
 from .gb_core.policy import format_policy_terminal, parse_policy
 from .gb_core.preflight import MAX_BODY_CHARS, format_preflight_terminal
 from .gb_core.diff import MAX_DIFF_BYTES
@@ -47,6 +48,10 @@ def setup(parser):
     p = subs.add_parser('standing', help="a login's public cross-repository pull request standing (GitHub)")
     p.add_argument('gb_login', metavar='LOGIN')
     _formats(p, markdown=True)
+    p = subs.add_parser('verify-bill', help='verify a signed Bill-of-Exchange hop or chain offline (no network)')
+    p.add_argument('gb_bill', metavar='FILE|-', help='JSON file of a signed hop or chain (or - for standard input)')
+    p.add_argument('--now-ms', dest='gb_now_ms', type=int, help='UTC epoch ms for deterministic expiry checks')
+    _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
     p.add_argument('gb_command', metavar='COMMAND', help="the shell command, quoted: 'gh pr create --fill'")
@@ -194,6 +199,20 @@ def _standing(args):
     return _show(tools.run('gitbills_standing', {'login': args.gb_login}), args, format_standing_terminal, 'markdown')
 
 
+def _verify_bill(args):
+    raw = _read(args.gb_bill, tools.MAX_TEXT_ARG, 'bill file')
+    if raw is None:
+        return 2
+    call = {'bill': raw}
+    if args.gb_now_ms is not None:
+        call['now_ms'] = args.gb_now_ms
+    result = tools.run('gitbills_verify_bill', call)
+    code = _show(result, args, format_endorse_verify_terminal)
+    if code == 0 and result.get('ok') is False:
+        return 1
+    return code
+
+
 def _guard(args):
     cwd = gitbills_guard.call_cwd({'workdir': args.gb_cwd} if args.gb_cwd else {}, os.getcwd())
     parsed = gitbills_guard.parse_command(args.gb_command)
@@ -220,8 +239,11 @@ def run(args, ctx):
         return _triage(args)
     if cmd == 'standing':
         return _standing(args)
+    if cmd == 'verify-bill':
+        return _verify_bill(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
-         'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | guard COMMAND')
+         'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
+         'guard COMMAND')
     return 2

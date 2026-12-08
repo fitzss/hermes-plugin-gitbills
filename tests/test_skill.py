@@ -1,5 +1,5 @@
 """skills/gitbills/SKILL.md: a valid Hermes skill (frontmatter, a description of at most 60 characters, the usual
-headings), the pinned `uvx --from gitbills==0.2.0` command and never an unpinned one, the plugin's own tool first, and
+headings), the pinned `uvx --from gitbills==0.4.0` command and never an unpinned one, the plugin's own tool first, and
 pull request text never inside double quotes (red-team F11)."""
 import os
 import re
@@ -38,13 +38,13 @@ class Skill(unittest.TestCase):
                                  '## Quick Reference', '## Procedure', '## Pitfalls', '## Verification'])
 
     def test_the_command_is_pinned_and_the_tool_comes_first(self):
-        self.assertIn('uvx --from gitbills==0.2.0 gitbills preflight --base origin/main', self.body)
-        self.assertEqual(PREFLIGHT_COMMAND, 'uvx --from gitbills==0.2.0 gitbills preflight --base origin/main')
+        self.assertIn('uvx --from gitbills==0.4.0 gitbills preflight --base origin/main', self.body)
+        self.assertEqual(PREFLIGHT_COMMAND, 'uvx --from gitbills==0.4.0 gitbills preflight --base origin/main')
         self.assertLess(self.body.index('gitbills_preflight'), self.body.index('uvx --from'))
         for unpinned in ('npx gitbills', 'npx --yes gitbills', 'pip install', 'uvx gitbills', 'github:fitzss/gitbills',
                          'gitbills@latest', 'uvx --from gitbills ', 'gitbills>=', 'npm install'):
             self.assertNotIn(unpinned, self.body)
-        self.assertEqual(set(re.findall(r'gitbills==([0-9.]+)', self.text)), {'0.2.0'})
+        self.assertEqual(set(re.findall(r'gitbills==([0-9.]+)', self.text)), {'0.4.0'})
 
     def test_the_skill_never_puts_pr_text_in_double_quotes(self):
         for bad in ('--title "', '"TITLE"', '"BODY"', '--body "BODY'):

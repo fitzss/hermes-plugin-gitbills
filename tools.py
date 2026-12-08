@@ -1,11 +1,13 @@
-"""The plugin's four read-only tools: their schemas (SCHEMAS) and handlers (make_handlers). Each handler takes the
+"""The plugin's five read-only tools: their schemas (SCHEMAS) and handlers (make_handlers). Each handler takes the
 call's arguments, returns one JSON string and never raises: a problem is {"ok": false, "error": {"code", "message"}}.
 
-  gitbills_preflight  offline: a local checkout's change (checkout.py) or a unified diff, through the 14 security
-                      rules, the slop heuristics and the AGENTS.md policy (gitbills-preflight/1);
-  gitbills_policy     offline for a checkout's AGENTS.md or given text; one or two public GitHub reads for OWNER/REPO;
-  gitbills_triage     public GitHub reads: a repository's open pull requests, its AGENTS.md and VOUCHED.td;
-  gitbills_standing   three public GitHub searches of a login's pull requests.
+  gitbills_preflight    offline: a local checkout's change (checkout.py) or a unified diff, through the 14 security
+                        rules, the slop heuristics and the AGENTS.md policy (gitbills-preflight/1);
+  gitbills_policy       offline for a checkout's AGENTS.md or given text; one or two public GitHub reads for OWNER/REPO;
+  gitbills_triage       public GitHub reads: a repository's open pull requests, its AGENTS.md and VOUCHED.td;
+  gitbills_standing     three public GitHub searches of a login's pull requests;
+  gitbills_verify_bill  offline: secp256k1 Schnorr and BLAKE2b-256 verification of a signed Bill-of-Exchange hop or
+                        endorsement chain, circular par set-off (`loop_closed`) and velocity.
 None of them writes a file, runs a shell, changes git state or sends anything but the GitHub reads named above, and
 those carry no credentials.
 """
@@ -17,6 +19,7 @@ import threading
 
 from . import checkout
 from .gb_core import remote
+from .gb_core.bill import verify_endorsement_chain
 from .gb_core.policy import POLICY_MAX_BYTES, POLICY_PROTOCOL, guard_rules, parse_policy
 from .gb_core.preflight import ADVICE, evaluate_preflight
 from .gb_core.standing import compute_standing, queries
@@ -117,7 +120,28 @@ STANDING_SCHEMA = {
         'additionalProperties': False,
     },
 }
-SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA)
+VERIFY_BILL_SCHEMA = {
+    'name': 'gitbills_verify_bill',
+    'description': (
+        'Verify a signed GitBills Bill-of-Exchange endorsement hop or multi-hop chain offline over secp256k1 Schnorr '
+        'and BLAKE2b-256: nothing is sent, nothing is written, and no shell or network call runs. Checks every hop '
+        'signature, compressed secp256k1 public key, SHA-256 hash link (prev_hop_sha256), holder continuity '
+        '(endorsee_handle -> next endorser_handle), non-increasing credit amount, handle key binding, and expiry '
+        'window. Returns ok, hop_count, parties, current_holder, face_micro_credits, total_endorsed_micro_credits, '
+        'velocity_multiplier, velocity_bps, loop_closed (circular par set-off) and chain_sha256.'),
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'bill': {'type': 'string',
+                     'description': 'JSON string of a signed endorsement hop object, a list of hops, or {"hops": []}.'},
+            'now_ms': {'type': 'integer',
+                       'description': 'Optional UTC epoch time in milliseconds for deterministic expiry verification.'},
+        },
+        'required': ['bill'],
+        'additionalProperties': False,
+    },
+}
+SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA, VERIFY_BILL_SCHEMA)
 TOOL_NAMES = tuple(s['name'] for s in SCHEMAS)
 
 
@@ -353,6 +377,35 @@ def standing(args, github=None, now=None) -> dict:
     return out
 
 
+MAX_EPOCH_MS = 8_640_000_000_000_000
+
+
+def verify_bill(args) -> dict:
+    if 'bill' in args and args.get('bill') is not None:
+        raw = args['bill']
+    elif 'hops' in args and args.get('hops') is not None:
+        raw = args['hops']
+    elif 'hop' in args and args.get('hop') is not None:
+        raw = args['hop']
+    else:
+        raise _BadArguments('bill is required.')
+    if isinstance(raw, str):
+        if len(raw) > MAX_TEXT_ARG:
+            raise _BadArguments('bill is over %d characters.' % MAX_TEXT_ARG)
+        try:
+            payload = json.loads(raw)
+        except ValueError as e:
+            raise _BadArguments('bill must be valid JSON.') from e
+    elif isinstance(raw, (list, dict)):
+        payload = raw
+    else:
+        raise _BadArguments('bill must be a JSON string, hop object, or list of hops.')
+    if not isinstance(payload, (list, dict)):
+        raise _BadArguments('bill JSON must decode to a hop object or list of hops.')
+    now_ms = _int_arg(args, 'now_ms', None, 1, MAX_EPOCH_MS)
+    return verify_endorsement_chain(payload, now_ms=now_ms)
+
+
 def error_payload(e) -> dict:
     if isinstance(e, GitBillsError):
         return {'ok': False, 'error': {'code': e.code, 'message': display_text(e.message, 600)}}
@@ -376,6 +429,8 @@ def run(name, args, session_cwd=None, confine=True) -> dict:
             out = triage(args)
         elif name == 'gitbills_standing':
             out = standing(args)
+        elif name == 'gitbills_verify_bill':
+            out = verify_bill(args)
         else:
             raise _BadArguments('No such tool: %s.' % display_text(name, 60))
         out.setdefault('ok', True)

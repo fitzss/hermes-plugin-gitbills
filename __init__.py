@@ -1,4 +1,4 @@
-"""GitBills for Hermes Agent: a pre-PR guardrail and four read-only tools, with no credentials, no accounts and no
+"""GitBills for Hermes Agent: a pre-PR guardrail and five read-only tools, with no credentials, no accounts and no
 dependencies beyond the Python standard library.
 
 register(ctx) adds:
@@ -7,10 +7,11 @@ register(ctx) adds:
     Source character, a symbolic link, a new .env or AI scratch file, or break its checkout's explicit AGENTS.md
     policy (setting `preflight_guard`, on by default). Every other call is left alone without a subprocess or a file
     read. The hook never raises and never asks for approval: whatever goes wrong lets the call go ahead;
-  - the tools gitbills_preflight (offline), gitbills_policy (offline, or one public GitHub read), gitbills_triage and
-    gitbills_standing (public GitHub reads, no credentials): tools.py;
+  - the tools gitbills_preflight and gitbills_verify_bill (offline), gitbills_policy (offline, or one public GitHub
+    read), gitbills_triage and gitbills_standing (public GitHub reads, no credentials): tools.py;
   - the skill gitbills:gitbills (skills/gitbills/SKILL.md), where this Hermes can register plugin skills;
-  - the command `hermes gitbills preflight|policy|triage|standing|guard|status` (cli.py), read-only like the tools.
+  - the command `hermes gitbills preflight|policy|triage|standing|verify-bill|guard|status` (cli.py), read-only like
+    the tools.
 """
 import logging
 import os
@@ -138,7 +139,7 @@ def register(ctx):
         return _gate(ctx, tool_name, args)
 
     ctx.register_hook('pre_tool_call', gate)
-    ctx.register_cli_command(name='gitbills', help='GitBills: preflight, AGENTS.md policy, triage and standing '
-                                                   '(read-only)',
+    ctx.register_cli_command(name='gitbills', help='GitBills: preflight, AGENTS.md policy, triage, standing and bill '
+                                                   'verification (read-only)',
                              setup_fn=cli.setup, handler_fn=lambda args: cli.run(args, ctx))
     _register_skill(ctx)

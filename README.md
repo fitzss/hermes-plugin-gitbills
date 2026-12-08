@@ -1,8 +1,8 @@
 # GitBills for Hermes Agent
 
-A pre-PR guardrail and four read-only pull request tools for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
-from [GitBills](https://gitbills.com). No credentials, no accounts, no dependencies: Python 3.10+ standard library only.
-It works the moment it is installed.
+A pre-PR guardrail and five read-only tools for pull requests and signed Bills of Exchange in
+[Hermes Agent](https://github.com/NousResearch/hermes-agent), from [GitBills](https://gitbills.com). No credentials, no
+accounts, no dependencies: Python 3.10+ standard library only. It works the moment it is installed.
 
 - **The guardrail.** Before a shell tool runs `gh pr create` (or `gh pr new`), the plugin's `pre_tool_call` hook checks,
   offline, what the pull request would publish, and blocks the call when it would leak a credential, carry a Trojan
@@ -15,6 +15,8 @@ It works the moment it is installed.
 - **`gitbills_triage`** sorts a public repository's open pull requests into `ready_for_review`, `needs_vouch`,
   `batch_or_defer` and `attention_required`.
 - **`gitbills_standing`** shows a GitHub login's public cross-repository pull request record.
+- **`gitbills_verify_bill`** verifies a signed secp256k1 Schnorr Bill-of-Exchange endorsement hop or chain offline,
+  including SHA-256 hash links, holder continuity, circular par set-off (`loop_closed`) and endorsement velocity.
 - **The `gitbills` skill** and the read-only **`hermes gitbills`** command.
 
 ## Install
@@ -50,7 +52,7 @@ tool call, and on two `AGENTS.md` rules: `agents: maintainers_only` and a requir
 says what and where, never the credential itself, and quotes file names as data. It tells the agent to call
 `gitbills_preflight`, or to run the same check outside Hermes:
 
-    uvx --from gitbills==0.2.0 gitbills preflight --base origin/main
+    uvx --from gitbills==0.4.0 gitbills preflight --base origin/main
 
 The command is read the way a shell reads it: comments, quoted text, heredoc bodies and `echo gh pr create` are not
 pull requests; `bash -c`, `sh -c`, `eval`, `$(...)`, backticks, `env`, `timeout`, `xargs` and privilege wrappers are
@@ -98,6 +100,7 @@ linked file counts as a change to the policy. The guardrail reads no link at all
 | `gitbills_policy` | `repo` (OWNER/REPO), or `cwd`, or `text` | the rules (`gitbills-policy/1`), the lines it could not read, and `guard_enforces` | `repo` only: 1-3 GitHub requests |
 | `gitbills_triage` | `repo`, `limit` (1-25, default 25), `policy` (default true) | four buckets of pull requests with reasons; for `needs_vouch`, the `/gitbills vouch <sha>` command and the exact commit to read first | 2-5 GitHub requests (1 with `policy: false`) |
 | `gitbills_standing` | `login` | `external_merged_prs`, `external_closed_unmerged_prs`, `external_merge_rate`, `recent_7d_prs`, `burst_warning`, `standing_tier`, recent merges and a two-line Markdown passport | 3 GitHub searches |
+| `gitbills_verify_bill` | `bill` (JSON string of a signed hop or chain), `now_ms` (optional UTC epoch ms) | `ok`, `hop_count`, `parties`, `current_holder`, `face_micro_credits`, `total_endorsed_micro_credits`, `velocity_multiplier`, `velocity_bps`, `loop_closed` (par set-off), `chain_sha256` | none |
 
 `gitbills_preflight` on a checkout: with `base`, the committed change `merge-base...HEAD`; without it, the working
 tree against the merge base with the first of `upstream/HEAD`, `upstream/main`, `upstream/master`, `origin/HEAD`,
@@ -124,6 +127,11 @@ merge rate under 25%; `standing_tier` is `proven_contributor` (5 or more merged 
 (1 or more merged, no burst), `high_volume_low_merge` (a burst, or 5 or more resolved under 25%) or `newcomer`: the
 same definitions as gitbills 0.2.0. It is context for a reviewer, never a verdict on a person.
 
+`gitbills_verify_bill` verifies a signed Bill-of-Exchange endorsement hop or multi-hop chain purely in memory over
+secp256k1 Schnorr and BLAKE2b-256: every hop's signature, compressed public key, `prev_hop_sha256` link, holder
+hand-off, non-increasing credit amount, handle key binding and expiry window, plus circular par set-off (`loop_closed`)
+and `velocity_multiplier`. Nothing is sent or written.
+
 ## The command line
 
 Every subcommand only reads (exit 0 ready, allowed or done; 1 blocked or a failure; 2 bad input):
@@ -133,6 +141,7 @@ Every subcommand only reads (exit 0 ready, allowed or done; 1 blocked or a failu
     hermes gitbills policy [PATH | OWNER/REPO] [--json]
     hermes gitbills triage OWNER/REPO [--limit N] [--no-policy] [--json]
     hermes gitbills standing LOGIN [--json | --markdown]
+    hermes gitbills verify-bill FILE|- [--now-ms MS] [--json]
     hermes gitbills guard [--cwd DIR] 'gh pr create --fill'
 
 `guard` shows what the guardrail would do with a command, without running it.
@@ -148,7 +157,7 @@ What this plugin does on your machine and on the network, all of it:
   request list, its root and `.github` folder listings, and its `AGENTS.md` and `VOUCHED.td` when present;
   `gitbills_standing` runs three pull request searches for the login. Each request is a plain GET without
   credentials, carrying the repository name or login you asked about in its URL and the User-Agent
-  `gitbills-hermes-plugin/0.1.0`; GitHub sees your IP address, as with any visit. Redirects are refused, each answer
+  `gitbills-hermes-plugin/0.2.0`; GitHub sees your IP address, as with any visit. Redirects are refused, each answer
   is capped (256 KB for a file, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one
   tool call). Without credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host
   but `api.github.com` can be reached: no tool takes a URL or a host. The standard proxy settings apply
@@ -197,7 +206,7 @@ What this plugin does on your machine and on the network, all of it:
     python -B -m unittest discover -s tests
 
 The engine in `gb_core/` is vendored from [fitzss/gitbills](https://github.com/fitzss/gitbills) (`python/gitbills`
-0.1.2, MIT), and `tests/vectors/` holds its shared preflight and policy vectors, which this plugin's engine must still
+0.4.0, MIT), and `tests/vectors/` holds its shared preflight and policy vectors, which this plugin's engine must still
 meet. CI runs the suite on Linux, Windows and macOS.
 
 ## License

@@ -43,6 +43,8 @@ standing = importlib.import_module(PKG + '.gb_core.standing')
 scan = importlib.import_module(PKG + '.gb_core.scan')
 slop = importlib.import_module(PKG + '.gb_core.slop')
 vouch = importlib.import_module(PKG + '.gb_core.vouch')
+schnorr = importlib.import_module(PKG + '.gb_core.schnorr')
+bill = importlib.import_module(PKG + '.gb_core.bill')
 text = importlib.import_module(PKG + '.gb_core.text')
 version = importlib.import_module(PKG + '.gb_core.version')
 
@@ -66,7 +68,7 @@ LRI = '\u2066'
 ZWSP = '\u200b'
 GIT = shutil.which('git')
 SHELL_TOOLS = ('terminal', 'bash', 'shell', 'execute_command', 'run_command')
-PREFLIGHT_COMMAND = 'uvx --from gitbills==0.2.0 gitbills preflight --base origin/main'
+PREFLIGHT_COMMAND = 'uvx --from gitbills==0.4.0 gitbills preflight --base origin/main'
 
 
 class Ctx:

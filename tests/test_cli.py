@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import (GIT, GITHUB_TOKEN, Ctx, FakeGitHub, RepoCase, added_diff, cli, contents_file, plugin, pr, remote,
-                     rmtree, routes, search_answer, standing, write)
+from helpers import (GIT, GITHUB_TOKEN, Ctx, FakeGitHub, RepoCase, added_diff, bill, cli, contents_file, plugin, pr,
+                     remote, rmtree, routes, search_answer, standing, write)
 
 
 def parse(*argv):
@@ -40,7 +40,7 @@ class Wiring(unittest.TestCase):
         setup_fn(parser)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(handler_fn(parser.parse_args(['status'])), 0)
-        self.assertIn('GitBills for Hermes 0.1.0', out.getvalue())
+        self.assertIn('GitBills for Hermes 0.2.0', out.getvalue())
 
     def test_no_subcommand_prints_usage(self):
         code, out, _ = run()
@@ -50,6 +50,7 @@ class Wiring(unittest.TestCase):
     def test_every_subcommand_parses(self):
         for argv in (['status'], ['preflight', '--base', 'origin/main', '--json'], ['policy', 'o/r'],
                      ['triage', 'o/r', '--limit', '3', '--no-policy'], ['standing', 'octocat', '--markdown'],
+                     ['verify-bill', 'bill.json', '--now-ms', '1765000000000'],
                      ['guard', 'gh pr create --fill', '--cwd', '.']):
             self.assertEqual(parse(*argv).gitbills_command, argv[0])
 
@@ -70,8 +71,9 @@ class Status(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('pre-PR guardrail: off', out)
         self.assertIn('plugins.entries.gitbills.settings.preflight_guard', out)
-        self.assertIn('uvx --from gitbills==0.2.0 gitbills preflight --base origin/main', out)
-        self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing', out)
+        self.assertIn('uvx --from gitbills==0.4.0 gitbills preflight --base origin/main', out)
+        self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing, gitbills_verify_bill',
+                      out)
         self.assertIn('api.github.com only', out)
         self.assertIn('pre-PR guardrail: on', run('status')[1])
         self.assertIn('pre-PR guardrail: on', run('status', ctx=Ctx(raises=True))[1])
@@ -197,6 +199,39 @@ class Remote(unittest.TestCase):
         self.assertIn('not_found', err)
         self.assertEqual(self.with_github({}, 'standing', 'not a login')[0], 2)
         self.assertEqual(self.with_github({}, 'triage', 'o/r', '--limit', '99')[0], 2)
+
+
+class VerifyBill(unittest.TestCase):
+    def test_verify_bill_file_and_stdin(self):
+        import hashlib
+        tmp = tempfile.mkdtemp(prefix='gbv')
+        self.addCleanup(rmtree, tmp)
+        sk = hashlib.sha256(b'cli-alice').hexdigest()
+        hop = bill.sign_endorsement_hop({
+            'chain_id': 'vend_0123456789abcdef',
+            'origin_ref': 'octo/widgets#1',
+            'endorser_handle': 'alice',
+            'endorsee_handle': 'bob',
+            'amount_micro_credits': 100_000,
+            'purpose': 'pay_peer',
+            'target_ref': 'octo/widgets#2',
+            'expires_at': '2026-12-30T00:00:00Z',
+        }, sk, deterministic=True)
+        now_ms = str(bill.parse_expiry_ms('2026-12-10T00:00:00Z'))
+        p = os.path.join(tmp, 'hop.json')
+        write(p, json.dumps(hop))
+        code, out, _ = run('verify-bill', p, '--now-ms', now_ms)
+        self.assertEqual(code, 0, out)
+        self.assertIn('GitBills bill verification: valid', out)
+        bad = dict(hop, amount_micro_credits=999_999)
+        p_bad = os.path.join(tmp, 'bad.json')
+        write(p_bad, json.dumps(bad))
+        code, out, _ = run('verify-bill', p_bad, '--now-ms', now_ms)
+        self.assertEqual(code, 1)
+        self.assertIn('invalid', out)
+        p_junk = os.path.join(tmp, 'junk.json')
+        write(p_junk, '{not json')
+        self.assertEqual(run('verify-bill', p_junk)[0], 2)
 
 
 if __name__ == '__main__':

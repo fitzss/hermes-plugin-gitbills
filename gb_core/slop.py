@@ -226,23 +226,126 @@ def _strip_comments(lines, py):
     return out
 
 
+_STR_PREFIX_RE = re.compile(r'^(?:[A-Za-z]|[rRbBfF]{2})\Z', _A)
+_IDENT_CHAR_RE = re.compile(r'[A-Za-z0-9_]', _A)
+_IDENT_START_RE = re.compile(r'[A-Za-z_]', _A)
+
+
+def _close_quote(ln, i, q, dead):
+    if q in dead:
+        return -1
+    j = i + 1
+    n = len(ln)
+    while j < n:
+        if ln[j] == '\\':
+            j += 2
+            continue
+        if ln[j] == q:
+            return j
+        j += 1
+    dead.add(q)
+    return -1
+
+
+def _opens_single_quote(ln, i):
+    if i > 0 and _IDENT_CHAR_RE.match(ln[i - 1]):
+        p = i - 1
+        while p > 0 and _IDENT_CHAR_RE.match(ln[p - 1]):
+            p -= 1
+        if not _STR_PREFIX_RE.match(ln[p:i]):
+            return False
+    if i > 0 and ln[i - 1] in ('&', '<'):
+        k = i + 1
+        n = len(ln)
+        if k < n and _IDENT_START_RE.match(ln[k]):
+            while k < n and _IDENT_CHAR_RE.match(ln[k]):
+                k += 1
+            if k >= n or ln[k] != "'":
+                return False
+    return True
+
+
+def _skel_code(ln, start, end):
+    if start >= end:
+        return ''
+    seg = ln[start:end]
+    out = []
+    last = 0
+    for m in _TOKEN_RE.finditer(seg):
+        tok, s, e = m.group(0), m.start(), m.end()
+        gs = start + s
+        out.append(seg[last:s])
+        k = start + e
+        while k < len(ln) and ln[k] in ' \t':
+            k += 1
+        keep = (tok in _KEYWORDS or (gs > 0 and ln[gs - 1] == '.') or (k < len(ln) and ln[k] == '(')
+                or (len(tok) >= 2 and _UPPER_RE.search(tok)))
+        out.append(tok if keep else '$id')
+        last = e
+    out.append(seg[last:])
+    return _WS_RUN_RE.sub(' ', ''.join(out))
+
+
 def _skeleton(lines):
     rows = []
     for ln in lines:
+        dead = set()
+        stack = []
+        last_bt = ln.rfind('`')
         out = []
-        last = 0
-        for m in _TOKEN_RE.finditer(ln):
-            tok, start, end = m.group(0), m.start(), m.end()
-            out.append(ln[last:start])
-            k = end
-            while k < len(ln) and ln[k] in ' \t':
-                k += 1
-            keep = (tok in _KEYWORDS or (start > 0 and ln[start - 1] == '.') or (k < len(ln) and ln[k] == '(')
-                    or (len(tok) >= 2 and _UPPER_RE.search(tok)))
-            out.append(tok if keep else '$id')
-            last = end
-        out.append(ln[last:])
-        rows.append(_WS_RUN_RE.sub(' ', ''.join(out)))
+        mark = 0
+        i = 0
+        n = len(ln)
+        while i < n:
+            top = stack[-1] if stack else None
+            ch = ln[i]
+            if top == 'tpl':
+                if ch == '\\':
+                    i += 2
+                    continue
+                if ch == '`':
+                    stack.pop()
+                    out.append(ln[mark:i + 1])
+                    i += 1
+                    mark = i
+                    continue
+                if ch == '$' and i + 1 < n and ln[i + 1] == '{':
+                    out.append(ln[mark:i + 2])
+                    stack.append(1)
+                    i += 2
+                    mark = i
+                    continue
+                i += 1
+            else:
+                if ch == '"' or (ch == "'" and _opens_single_quote(ln, i)):
+                    end = _close_quote(ln, i, ch, dead)
+                    if end > i:
+                        out.append(_skel_code(ln, mark, i))
+                        out.append(ln[i:end + 1])
+                        i = end + 1
+                        mark = i
+                        continue
+                elif ch == '`' and i < last_bt:
+                    out.append(_skel_code(ln, mark, i))
+                    stack.append('tpl')
+                    mark = i
+                    i += 1
+                    continue
+                elif isinstance(top, int):
+                    if ch == '{':
+                        stack[-1] += 1
+                    elif ch == '}':
+                        stack[-1] -= 1
+                        if stack[-1] == 0:
+                            stack.pop()
+                            out.append(_skel_code(ln, mark, i))
+                            mark = i
+                            i += 1
+                            continue
+                i += 1
+        in_tpl = bool(stack) and stack[-1] == 'tpl'
+        out.append(ln[mark:] if in_tpl else _skel_code(ln, mark, n))
+        rows.append(''.join(out))
     return '\n'.join(rows)
 
 

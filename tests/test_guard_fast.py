@@ -57,7 +57,8 @@ class FastPath(unittest.TestCase):
 
     def test_the_plugins_own_tools_never_reach_the_guard(self):
         with mock.patch.object(guard, 'inspect_pre_pr_command') as inspect:
-            for name in ('gitbills_preflight', 'gitbills_policy', 'gitbills_triage', 'gitbills_standing'):
+            for name in ('gitbills_preflight', 'gitbills_policy', 'gitbills_triage', 'gitbills_standing',
+                         'gitbills_verify_bill'):
                 ctx = Ctx()
                 self.assertIsNone(plugin._gate(ctx, name, {'command': 'gh pr create --fill'}))
                 self.assertEqual(ctx.asked, [])

@@ -161,6 +161,38 @@ class Slop(unittest.TestCase):
     def test_folding_sees_through_lookalikes_and_invisible_characters(self):
         self.assertEqual(slop.fold('s\u043eluti\u043en' + ZWSP + '.md'), 'solution.md')
 
+    def test_skeleton_preserves_string_literals_while_normalizing_identifiers(self):
+        self.assertEqual(slop._skeleton(['<div className="hidden" />']), '<$id $id="hidden" />')
+        self.assertEqual(slop._skeleton(['<div className="flex" />']), '<$id $id="flex" />')
+        self.assertNotEqual(slop._skeleton(['<div className="hidden" />']),
+                            slop._skeleton(['<div className="flex" />']))
+        self.assertNotEqual(slop._skeleton(["return 'alpha'"]), slop._skeleton(["return 'beta'"]))
+        self.assertEqual(slop._skeleton(['`row-${oldCount}-hidden`']), '`row-${$id}-hidden`')
+        self.assertNotEqual(slop._skeleton(['`row-${oldCount}-hidden`']),
+                            slop._skeleton(['`row-${newCount}-flex`']))
+        self.assertEqual(slop._skeleton(["fn parse<'a>(src: &'a str)"]),
+                         slop._skeleton(["fn parse<'b>(buf: &'b str)"]))
+        diff = ('diff --git a/src/panel.tsx b/src/panel.tsx\n'
+                'index 1111111..2222222 100644\n'
+                '--- a/src/panel.tsx\n'
+                '+++ b/src/panel.tsx\n'
+                '@@ -1,1 +1,1 @@\n'
+                '-  return <div className="hidden">{label}</div>;\n'
+                '+  return <div className="flex">{label}</div>;\n')
+        out = preflight.evaluate_preflight(diff, title='fix(ui): unhide panel', body='Fixes #16015.')
+        self.assertEqual(out['verdict'], 'ready')
+        self.assertNotIn('cosmetic_or_comment_only_bugfix_claim', out['slop_reasons'])
+        rename_diff = ('diff --git a/src/panel.tsx b/src/panel.tsx\n'
+                       'index 1111111..2222222 100644\n'
+                       '--- a/src/panel.tsx\n'
+                       '+++ b/src/panel.tsx\n'
+                       '@@ -1,1 +1,1 @@\n'
+                       '-  return <div className="hidden">{oldLabel}</div>;\n'
+                       '+  return <div className="hidden">{newLabel}</div>;\n')
+        out_rename = preflight.evaluate_preflight(rename_diff, title='fix(ui): unhide panel', body='Fixes #16015.')
+        self.assertEqual(out_rename['verdict'], 'blocked_slop')
+        self.assertIn('cosmetic_or_comment_only_bugfix_claim', out_rename['slop_reasons'])
+
 
 class Policy(unittest.TestCase):
     def test_guard_rules_and_issue_links(self):
@@ -214,11 +246,11 @@ class Text(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_versions_and_the_pinned_command(self):
-        self.assertEqual(version.VERSION, '0.1.0')
-        self.assertEqual(version.CLI_VERSION, '0.2.0')
-        self.assertEqual(version.PREFLIGHT_COMMAND, 'uvx --from gitbills==0.2.0 gitbills preflight --base origin/main')
-        self.assertEqual(version.USER_AGENT, 'gitbills-hermes-plugin/0.1.0')
-        self.assertEqual(version.ENGINE_SOURCE, 'gitbills 0.1.2')
+        self.assertEqual(version.VERSION, '0.2.0')
+        self.assertEqual(version.CLI_VERSION, '0.4.0')
+        self.assertEqual(version.PREFLIGHT_COMMAND, 'uvx --from gitbills==0.4.0 gitbills preflight --base origin/main')
+        self.assertEqual(version.USER_AGENT, 'gitbills-hermes-plugin/0.2.0')
+        self.assertEqual(version.ENGINE_SOURCE, 'gitbills 0.4.0')
 
 
 if __name__ == '__main__':
