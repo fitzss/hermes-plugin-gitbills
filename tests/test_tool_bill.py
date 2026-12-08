@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from helpers import bill, remote, schnorr, tools
+from helpers import bill, issue_bill, remote, schnorr, tools
 
 CHAIN_ID = 'vend_a1b2c3d4e5f60718'
 EXPIRES = '2026-12-30T00:00:00Z'
@@ -87,7 +87,43 @@ class ValidChains(unittest.TestCase):
         self.assertEqual(out['distinct_holders_velocity'], 3)
         self.assertIs(out['loop_closed'], True)
         self.assertEqual(out['chain_sha256'], bill.endorse_hop_digest(hops[2]))
-        self.assertEqual(out['plugin'], 'gitbills 0.2.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.2.1')
+
+
+class AtomicIssueBillVerification(unittest.TestCase):
+    def test_signed_issue_bill_and_merge_claim_bundle_verifies_offline(self):
+        signed_bill = issue_bill.sign_bill_post({
+            'bill_id': 'gbb_b0988994dd6e5c5f',
+            'issuer_handle': 'alice',
+            'repo': 'astral-sh/ruff',
+            'issue_number': 31603,
+            'amount_units': 150_000,
+            'backing_tier': 'credit',
+            'title': 'Fix ty repr() of string literals',
+            'created_at': '2026-12-08T12:00:00Z',
+            'expires_at': EXPIRES,
+        }, ALICE_SK, deterministic=True)
+        signed_claim = issue_bill.sign_bill_claim({
+            'bill_id': 'gbb_b0988994dd6e5c5f',
+            'claimant_handle': 'bob',
+            'repo': 'astral-sh/ruff',
+            'pr_number': 31603,
+            'merge_commit_sha': '7dab3eb0bb79078e28cf2df4a37b7677f475e3d6',
+            'claimed_at': '2026-12-09T12:00:00Z',
+        }, BOB_SK, deterministic=True)
+        with mock.patch.object(remote, 'DEFAULT_OPENER', side_effect=AssertionError('network touched')):
+            out = run({'bill': json.dumps({'bill': signed_bill, 'claim': signed_claim}), 'now_ms': NOW_MS})
+        self.assertTrue(out['ok'], out)
+        self.assertEqual(out['kind'], 'bundle')
+        self.assertEqual(out['bill_id'], 'gbb_b0988994dd6e5c5f')
+        self.assertEqual(out['repo'], 'astral-sh/ruff')
+        self.assertEqual(out['amount_units'], 150_000)
+        self.assertEqual(out['issuer_handle'], 'alice')
+        self.assertEqual(out['claimant_handle'], 'bob')
+        self.assertEqual(out['plugin'], 'gitbills 0.2.1')
+        tampered = dict(signed_claim, merge_commit_sha='0' * 40)
+        bad = run({'bill': json.dumps({'bill': signed_bill, 'claim': tampered}), 'now_ms': NOW_MS})
+        self.assertEqual((bad['ok'], bad['reason']), (False, 'invalid_claim_signature'))
 
     def test_single_hop_and_wrapped_payload_shapes_verify_through_the_handler(self):
         hops = _circular_three_hop_chain()

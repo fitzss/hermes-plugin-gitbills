@@ -20,6 +20,7 @@ import threading
 from . import checkout
 from .gb_core import remote
 from .gb_core.bill import verify_endorsement_chain
+from .gb_core.issue_bill import is_issue_bill_payload, verify_issue_bill_payload
 from .gb_core.policy import POLICY_MAX_BYTES, POLICY_PROTOCOL, guard_rules, parse_policy
 from .gb_core.preflight import ADVICE, evaluate_preflight
 from .gb_core.standing import compute_standing, queries
@@ -123,17 +124,17 @@ STANDING_SCHEMA = {
 VERIFY_BILL_SCHEMA = {
     'name': 'gitbills_verify_bill',
     'description': (
-        'Verify a signed GitBills Bill-of-Exchange endorsement hop or multi-hop chain offline over secp256k1 Schnorr '
-        'and BLAKE2b-256: nothing is sent, nothing is written, and no shell or network call runs. Checks every hop '
-        'signature, compressed secp256k1 public key, SHA-256 hash link (prev_hop_sha256), holder continuity '
-        '(endorsee_handle -> next endorser_handle), non-increasing credit amount, handle key binding, and expiry '
-        'window. Returns ok, hop_count, parties, current_holder, face_micro_credits, total_endorsed_micro_credits, '
-        'velocity_multiplier, velocity_bps, loop_closed (circular par set-off) and chain_sha256.'),
+        'Verify a signed GitBills Bill-of-Exchange endorsement hop/chain OR an atomic issue-to-merge GitBill '
+        '(gitbills-bill/1, gitbills-bill-claim/1, or {bill, claim} bundle) offline over secp256k1 Schnorr and '
+        'BLAKE2b-256: nothing is sent, nothing is written, and no shell or network call runs. For endorsement chains, '
+        'checks hop signatures, SHA-256 hash links, holder continuity, non-increasing credit amount, key binding, '
+        'loop_closed (circular par set-off) and velocity. For issue bills and merge claims, checks sponsor/claimant '
+        'Schnorr signatures, repo/bill_id/network continuity, backing_tier and expiry.'),
     'parameters': {
         'type': 'object',
         'properties': {
             'bill': {'type': 'string',
-                     'description': 'JSON string of a signed endorsement hop object, a list of hops, or {"hops": []}.'},
+                     'description': 'JSON string of an endorsement hop/chain or an issue bill/claim/bundle.'},
             'now_ms': {'type': 'integer',
                        'description': 'Optional UTC epoch time in milliseconds for deterministic expiry verification.'},
         },
@@ -403,6 +404,8 @@ def verify_bill(args) -> dict:
     if not isinstance(payload, (list, dict)):
         raise _BadArguments('bill JSON must decode to a hop object or list of hops.')
     now_ms = _int_arg(args, 'now_ms', None, 1, MAX_EPOCH_MS)
+    if is_issue_bill_payload(payload):
+        return verify_issue_bill_payload(payload, now_ms=now_ms)
     return verify_endorsement_chain(payload, now_ms=now_ms)
 
 

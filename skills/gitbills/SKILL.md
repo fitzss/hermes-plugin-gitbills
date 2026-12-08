@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.2.0
+version: 0.2.1
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]
@@ -40,7 +40,7 @@ With the plugin, call the `gitbills_preflight` tool with `base` set to the pull 
 `origin/main`), and with the `title` and `body` you mean to use. Without it, run this with `terminal` from the
 repository's root, on the pull request's branch:
 
-    uvx --from gitbills==0.4.0 gitbills preflight --base origin/main --title 'TITLE' --body "$(cat <<'GITBILLS_BODY'
+    uvx --from gitbills==0.5.0 gitbills preflight --base origin/main --title 'TITLE' --body "$(cat <<'GITBILLS_BODY'
     BODY
     GITBILLS_BODY
     )"

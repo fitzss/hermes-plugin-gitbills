@@ -40,7 +40,7 @@ class Wiring(unittest.TestCase):
         setup_fn(parser)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(handler_fn(parser.parse_args(['status'])), 0)
-        self.assertIn('GitBills for Hermes 0.2.0', out.getvalue())
+        self.assertIn('GitBills for Hermes 0.2.1', out.getvalue())
 
     def test_no_subcommand_prints_usage(self):
         code, out, _ = run()
@@ -71,7 +71,7 @@ class Status(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('pre-PR guardrail: off', out)
         self.assertIn('plugins.entries.gitbills.settings.preflight_guard', out)
-        self.assertIn('uvx --from gitbills==0.4.0 gitbills preflight --base origin/main', out)
+        self.assertIn('uvx --from gitbills==0.5.0 gitbills preflight --base origin/main', out)
         self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing, gitbills_verify_bill',
                       out)
         self.assertIn('api.github.com only', out)
