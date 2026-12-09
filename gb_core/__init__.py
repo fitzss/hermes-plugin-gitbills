@@ -1,6 +1,6 @@
 """The GitBills engine for this plugin: standard library only, plain ASCII, nothing imported from Hermes.
 
-Vendored from fitzss/gitbills python/gitbills 0.6.0 (commit 7185264, MIT):
+Vendored from fitzss/gitbills python/gitbills 0.7.0 (commit 84bb10a, MIT):
   text, diff, slop, scan   unchanged but for provenance notes, one regex spelling in scan (see its docstring) and
                            slop.meta_reasons (a pull request's title and body alone, for triage);
   policy, preflight        policy without the `--init` block, plus has_issue_link and guard_rules; the preflight
@@ -10,7 +10,7 @@ Vendored from fitzss/gitbills python/gitbills 0.6.0 (commit 7185264, MIT):
   issue_bill, attest,      execution attestation, and multilateral cycle-canceling set-off verification
   clear                    (read-only, without network posting).
 Written for the plugin:
-  version                  this plugin's version and the pinned `uvx --from gitbills==0.6.0` command;
+  version                  this plugin's version and the pinned `uvx --from gitbills==0.7.0` command;
   remote                   public GitHub reads (api.github.com only, no credentials, no redirects, bounded);
   triage, standing         gitbills-triage/1 and gitbills-github-standing/1 from GitHub's public data.
 """

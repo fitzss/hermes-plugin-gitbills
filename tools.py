@@ -21,7 +21,14 @@ from . import checkout
 from .gb_core import remote
 from .gb_core.attest import ATTESTATION_PROTOCOL, parse_attestation_trailer, verify_attestation
 from .gb_core.bill import verify_endorsement_chain
-from .gb_core.clear import CLEARING_BATCH_PROTOCOL, solve_multilateral_clearing, verify_clearing_batch
+from .gb_core.challenge import CHALLENGE_PROTOCOL, verify_challenge
+from .gb_core.clear import (
+    CLEARING_BATCH_PROTOCOL,
+    RESIDUAL_SETTLE_PROTOCOL,
+    solve_multilateral_clearing,
+    verify_clearing_batch,
+    verify_residual_settlement,
+)
 from .gb_core.issue_bill import is_issue_bill_payload, verify_issue_bill_payload
 from .gb_core.policy import POLICY_MAX_BYTES, POLICY_PROTOCOL, guard_rules, parse_policy
 from .gb_core.preflight import ADVICE, evaluate_preflight
@@ -427,6 +434,10 @@ def verify_bill(args) -> dict:
         raise _BadArguments('bill JSON must decode to a hop object or list of hops.')
     now_ms = _int_arg(args, 'now_ms', None, 1, MAX_EPOCH_MS)
     if isinstance(payload, dict) and (
+            payload.get('protocol') == CHALLENGE_PROTOCOL
+            or 'challenge' in payload or 'target_attestation_id' in payload):
+        return verify_challenge(payload)
+    if isinstance(payload, dict) and (
             payload.get('protocol') == ATTESTATION_PROTOCOL
             or 'attestation' in payload or 'attester_handle' in payload):
         return verify_attestation(payload)
@@ -456,6 +467,11 @@ def clear_obligations(args) -> dict:
         out['mode'] = 'solve'
         return out
     if isinstance(payload, dict):
+        if (payload.get('protocol') == RESIDUAL_SETTLE_PROTOCOL
+                or 'residual_settlement' in payload or 'residual_id' in payload):
+            out = verify_residual_settlement(payload)
+            out['mode'] = 'verify_residual'
+            return out
         if payload.get('protocol') == CLEARING_BATCH_PROTOCOL or 'batch' in payload or 'batch_sha256' in payload:
             out = verify_clearing_batch(payload)
             out['mode'] = 'verify'

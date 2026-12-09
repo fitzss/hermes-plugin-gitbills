@@ -71,7 +71,7 @@ LRI = '\u2066'
 ZWSP = '\u200b'
 GIT = shutil.which('git')
 SHELL_TOOLS = ('terminal', 'bash', 'shell', 'execute_command', 'run_command')
-PREFLIGHT_COMMAND = 'uvx --from gitbills==0.6.0 gitbills preflight --base origin/main'
+PREFLIGHT_COMMAND = 'uvx --from gitbills==0.7.0 gitbills preflight --base origin/main'
 
 
 class Ctx:

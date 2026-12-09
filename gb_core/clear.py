@@ -3,12 +3,17 @@
 """
 from __future__ import annotations
 
+import datetime
+import hashlib
 import json
 import re
+import secrets
 
+from .schnorr import derive_public_key, is_valid_public_key, schnorr_sign, schnorr_verify
 from .text import fail, js_trim, sha256_hex
 
 CLEARING_BATCH_PROTOCOL = 'gitbills-clearing-batch/1'
+RESIDUAL_SETTLE_PROTOCOL = 'gitbills-residual-settle/1'
 DEFAULT_CLEARING_NET = 'va' + 'lun-testnet-1'
 OBLIGATION_KINDS = ('issue_bill', 'scout_bill', 'endorsement')
 
@@ -17,6 +22,10 @@ _HANDLE_RE = re.compile(r'^[a-z][a-z0-9_-]{2,23}\Z', re.ASCII)
 _OB_ID_RE = re.compile(r'^[\x21-\x7e]{1,80}\Z', re.ASCII)
 _REF_RE = re.compile(r'^[\x20-\x7e]{1,120}\Z', re.ASCII)
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}\Z', re.ASCII)
+_RESIDUAL_ID_RE = re.compile(r'^gbr_[0-9a-f]{16}\Z', re.ASCII)
+_PUBKEY_RE = re.compile(r'^0[23][0-9a-f]{64}\Z', re.ASCII)
+_SIG_RE = re.compile(r'^0[23][0-9a-f]{128}\Z', re.ASCII)
+_ISO_UTC_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z\Z', re.ASCII)
 
 _MAX_OBLIGATIONS = 2000
 _MAX_AMOUNT_UNITS = 1_000_000_000_000
@@ -313,4 +322,106 @@ def verify_clearing_batch(inp) -> dict:
     out = dict(expected)
     out['ok'] = True
     out['net_equity_conserved'] = True
+    return out
+
+
+def _is_valid_iso_utc(value) -> bool:
+    if not isinstance(value, str) or not _ISO_UTC_RE.match(value):
+        return False
+    fmt = '%Y-%m-%dT%H:%M:%S.%fZ' if '.' in value else '%Y-%m-%dT%H:%M:%SZ'
+    try:
+        dt = datetime.datetime.strptime(value, fmt).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return False
+    iso = dt.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (dt.microsecond // 1000)
+    return iso == value or iso.replace('.000Z', 'Z') == value
+
+
+def residual_settle_statement(rec: dict) -> str:
+    if not _is_obj(rec):
+        fail('invalid_field', 'invalid residual settlement')
+    if not isinstance(rec.get('network'), str) or not _NET_RE.match(rec['network']):
+        fail('invalid_field', 'invalid network')
+    if not isinstance(rec.get('residual_id'), str) or not _RESIDUAL_ID_RE.match(rec['residual_id']):
+        fail('invalid_field', 'invalid residual_id')
+    if not isinstance(rec.get('batch_sha256'), str) or not _HEX64_RE.match(rec['batch_sha256']):
+        fail('invalid_field', 'invalid batch_sha256')
+    for h_key in ('debtor_handle', 'payer_handle', 'creditor_handle'):
+        if not isinstance(rec.get(h_key), str) or not _HANDLE_RE.match(rec[h_key]):
+            fail('invalid_field', 'invalid ' + h_key)
+    if rec['debtor_handle'] == rec['creditor_handle'] or rec['payer_handle'] == rec['creditor_handle']:
+        fail('invalid_field', 'self-settlement refused')
+    if not isinstance(rec.get('payer_pubkey'), str) or not _PUBKEY_RE.match(rec['payer_pubkey']):
+        fail('invalid_field', 'invalid payer_pubkey')
+    if not _is_safe_int(rec.get('amount_units'), 1, _MAX_AMOUNT_UNITS):
+        fail('invalid_field', 'invalid amount_units')
+    if not isinstance(rec.get('payment_hash'), str) or not _HEX64_RE.match(rec['payment_hash']):
+        fail('invalid_field', 'invalid payment_hash')
+    if not isinstance(rec.get('preimage'), str) or not _HEX64_RE.match(rec['preimage']):
+        fail('invalid_field', 'invalid preimage')
+    if not _is_valid_iso_utc(rec.get('settled_at')):
+        fail('invalid_field', 'invalid settled_at')
+    return '|'.join([
+        RESIDUAL_SETTLE_PROTOCOL,
+        rec['network'],
+        rec['residual_id'],
+        rec['batch_sha256'],
+        rec['debtor_handle'],
+        rec['payer_handle'],
+        rec['payer_pubkey'],
+        rec['creditor_handle'],
+        str(rec['amount_units']),
+        rec['payment_hash'],
+        rec['preimage'],
+        rec['settled_at'],
+    ])
+
+
+def sign_residual_settlement(fields: dict, secret_key, *, deterministic: bool = False) -> dict:
+    pubkey = derive_public_key(secret_key)
+    preimage = fields['preimage']
+    if not isinstance(preimage, str) or not _HEX64_RE.match(preimage):
+        fail('invalid_field', 'preimage must be 64 lowercase hex characters')
+    computed_hash = hashlib.sha256(bytes.fromhex(preimage)).hexdigest()
+    payment_hash = fields.get('payment_hash') or computed_hash
+    if payment_hash != computed_hash:
+        fail('invalid_field', 'payment_hash mismatch')
+    rec = {
+        'protocol': RESIDUAL_SETTLE_PROTOCOL,
+        'network': fields.get('network') or DEFAULT_CLEARING_NET,
+        'residual_id': fields.get('residual_id') or ('gbr_' + secrets.token_hex(8)),
+        'batch_sha256': fields['batch_sha256'],
+        'debtor_handle': fields['debtor_handle'],
+        'payer_handle': fields.get('payer_handle') or fields['debtor_handle'],
+        'payer_pubkey': pubkey,
+        'creditor_handle': fields['creditor_handle'],
+        'amount_units': fields['amount_units'],
+        'payment_hash': payment_hash,
+        'preimage': preimage,
+        'settled_at': fields['settled_at'],
+    }
+    stmt = residual_settle_statement(rec)
+    rec['signature'] = schnorr_sign(secret_key, stmt.encode('utf-8'), deterministic=deterministic)
+    return rec
+
+
+def verify_residual_settlement(inp) -> dict:
+    rec = (inp['residual_settlement'] if _is_obj(inp) and _is_obj(inp.get('residual_settlement')) else inp)
+    if not _is_obj(rec) or rec.get('protocol') != RESIDUAL_SETTLE_PROTOCOL:
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_protocol'}
+    try:
+        stmt = residual_settle_statement(rec)
+    except Exception:
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_fields'}
+    if not is_valid_public_key(rec.get('payer_pubkey')):
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_pubkey'}
+    if hashlib.sha256(bytes.fromhex(rec['preimage'])).hexdigest() != rec['payment_hash']:
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'preimage_mismatch'}
+    sig = rec.get('signature')
+    if not isinstance(sig, str) or not _SIG_RE.match(sig):
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
+    if not schnorr_verify(rec['payer_pubkey'], stmt.encode('utf-8'), sig):
+        return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
+    out = dict(rec)
+    out['ok'] = True
     return out

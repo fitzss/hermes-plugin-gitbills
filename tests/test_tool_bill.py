@@ -87,7 +87,7 @@ class ValidChains(unittest.TestCase):
         self.assertEqual(out['distinct_holders_velocity'], 3)
         self.assertIs(out['loop_closed'], True)
         self.assertEqual(out['chain_sha256'], bill.endorse_hop_digest(hops[2]))
-        self.assertEqual(out['plugin'], 'gitbills 0.3.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.4.0')
 
 
 class AtomicIssueBillVerification(unittest.TestCase):
@@ -120,7 +120,7 @@ class AtomicIssueBillVerification(unittest.TestCase):
         self.assertEqual(out['amount_units'], 150_000)
         self.assertEqual(out['issuer_handle'], 'alice')
         self.assertEqual(out['claimant_handle'], 'bob')
-        self.assertEqual(out['plugin'], 'gitbills 0.3.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.4.0')
         tampered = dict(signed_claim, merge_commit_sha='0' * 40)
         bad = run({'bill': json.dumps({'bill': signed_bill, 'claim': tampered}), 'now_ms': NOW_MS})
         self.assertEqual((bad['ok'], bad['reason']), (False, 'invalid_claim_signature'))
@@ -170,6 +170,38 @@ class ExecutionAttestationAndMultilateralClearing(unittest.TestCase):
         self.assertEqual(solved['net_residual_units'], 70_000)
         self.assertTrue(verified['ok'], verified)
         self.assertTrue(verified['net_equity_conserved'])
+
+    def test_residual_settlement_and_challenge_verify_offline(self):
+        from gb_core import challenge, clear
+        signed_res = clear.sign_residual_settlement({
+            'residual_id': 'gbr_1122334455667788',
+            'batch_sha256': '38c956c67e4dbc98a3e07574c45552c3d9893fe2afe773eba5aae005544fa635',
+            'debtor_handle': 'alice',
+            'payer_handle': 'alice',
+            'creditor_handle': 'bob',
+            'amount_units': 30_000,
+            'preimage': 'ec1261b7e422d1995816766908b93aa6e6fc7076a1c473c44cbc9ab83b9c09db',
+            'settled_at': '2026-12-09T02:00:00Z',
+        }, ALICE_SK, deterministic=True)
+        signed_ch = challenge.sign_challenge({
+            'challenge_id': 'gbc_8877665544332211',
+            'target_attestation_id': 'gba_1122334455667788',
+            'challenger_handle': 'bob',
+            'base_sha': 'f387929aad43ea627c3ea7f149b9f3a3460a63ae',
+            'head_sha': '1ba1516ffbbf950a57a4ee9b230358b3633be060',
+            'observed_diff_sha256': '0ff823cad2f4072d9e04a9b1e381c00ab0c4358c88056fd67fd1ec7a5e6b0812',
+            'command_sha256': 'a' * 64,
+            'observed_fail_before_exit': 0,
+            'observed_pass_after_exit': 0,
+            'created_at': '2026-12-09T02:05:00Z',
+        }, BOB_SK, deterministic=True)
+        with mock.patch.object(remote, 'DEFAULT_OPENER', side_effect=AssertionError('network touched')):
+            res_out = tools.run('gitbills_clear', {'input': json.dumps(signed_res)})
+            ch_out = run({'bill': json.dumps(signed_ch)})
+        self.assertTrue(res_out['ok'], res_out)
+        self.assertEqual(res_out['mode'], 'verify_residual')
+        self.assertTrue(ch_out['ok'], ch_out)
+        self.assertEqual(ch_out['outcome'], 'disputed')
 
     def test_single_hop_and_wrapped_payload_shapes_verify_through_the_handler(self):
         hops = _circular_three_hop_chain()
