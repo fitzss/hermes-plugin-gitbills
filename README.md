@@ -52,7 +52,7 @@ tool call, and on two `AGENTS.md` rules: `agents: maintainers_only` and a requir
 says what and where, never the credential itself, and quotes file names as data. It tells the agent to call
 `gitbills_preflight`, or to run the same check outside Hermes:
 
-    uvx --from gitbills==0.5.0 gitbills preflight --base origin/main
+    uvx --from gitbills==0.6.0 gitbills preflight --base origin/main
 
 The command is read the way a shell reads it: comments, quoted text, heredoc bodies and `echo gh pr create` are not
 pull requests; `bash -c`, `sh -c`, `eval`, `$(...)`, backticks, `env`, `timeout`, `xargs` and privilege wrappers are
@@ -157,7 +157,7 @@ What this plugin does on your machine and on the network, all of it:
   request list, its root and `.github` folder listings, and its `AGENTS.md` and `VOUCHED.td` when present;
   `gitbills_standing` runs three pull request searches for the login. Each request is a plain GET without
   credentials, carrying the repository name or login you asked about in its URL and the User-Agent
-  `gitbills-hermes-plugin/0.2.1`; GitHub sees your IP address, as with any visit. Redirects are refused, each answer
+  `gitbills-hermes-plugin/0.3.0`; GitHub sees your IP address, as with any visit. Redirects are refused, each answer
   is capped (256 KB for a file, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one
   tool call). Without credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host
   but `api.github.com` can be reached: no tool takes a URL or a host. The standard proxy settings apply
@@ -206,7 +206,7 @@ What this plugin does on your machine and on the network, all of it:
     python -B -m unittest discover -s tests
 
 The engine in `gb_core/` is vendored from [fitzss/gitbills](https://github.com/fitzss/gitbills) (`python/gitbills`
-0.5.0, MIT), and `tests/vectors/` holds its shared preflight and policy vectors, which this plugin's engine must still
+0.6.0, MIT), and `tests/vectors/` holds its shared preflight and policy vectors, which this plugin's engine must still
 meet. CI runs the suite on Linux, Windows and macOS.
 
 ## License

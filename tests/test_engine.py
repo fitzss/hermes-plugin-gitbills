@@ -246,11 +246,11 @@ class Text(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_versions_and_the_pinned_command(self):
-        self.assertEqual(version.VERSION, '0.2.1')
-        self.assertEqual(version.CLI_VERSION, '0.5.0')
-        self.assertEqual(version.PREFLIGHT_COMMAND, 'uvx --from gitbills==0.5.0 gitbills preflight --base origin/main')
-        self.assertEqual(version.USER_AGENT, 'gitbills-hermes-plugin/0.2.1')
-        self.assertEqual(version.ENGINE_SOURCE, 'gitbills 0.5.0')
+        self.assertEqual(version.VERSION, '0.3.0')
+        self.assertEqual(version.CLI_VERSION, '0.6.0')
+        self.assertEqual(version.PREFLIGHT_COMMAND, 'uvx --from gitbills==0.6.0 gitbills preflight --base origin/main')
+        self.assertEqual(version.USER_AGENT, 'gitbills-hermes-plugin/0.3.0')
+        self.assertEqual(version.ENGINE_SOURCE, 'gitbills 0.6.0')
 
 
 if __name__ == '__main__':

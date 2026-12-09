@@ -19,7 +19,9 @@ import threading
 
 from . import checkout
 from .gb_core import remote
+from .gb_core.attest import ATTESTATION_PROTOCOL, parse_attestation_trailer, verify_attestation
 from .gb_core.bill import verify_endorsement_chain
+from .gb_core.clear import CLEARING_BATCH_PROTOCOL, solve_multilateral_clearing, verify_clearing_batch
 from .gb_core.issue_bill import is_issue_bill_payload, verify_issue_bill_payload
 from .gb_core.policy import POLICY_MAX_BYTES, POLICY_PROTOCOL, guard_rules, parse_policy
 from .gb_core.preflight import ADVICE, evaluate_preflight
@@ -124,17 +126,15 @@ STANDING_SCHEMA = {
 VERIFY_BILL_SCHEMA = {
     'name': 'gitbills_verify_bill',
     'description': (
-        'Verify a signed GitBills Bill-of-Exchange endorsement hop/chain OR an atomic issue-to-merge GitBill '
-        '(gitbills-bill/1, gitbills-bill-claim/1, or {bill, claim} bundle) offline over secp256k1 Schnorr and '
-        'BLAKE2b-256: nothing is sent, nothing is written, and no shell or network call runs. For endorsement chains, '
-        'checks hop signatures, SHA-256 hash links, holder continuity, non-increasing credit amount, key binding, '
-        'loop_closed (circular par set-off) and velocity. For issue bills and merge claims, checks sponsor/claimant '
-        'Schnorr signatures, repo/bill_id/network continuity, backing_tier and expiry.'),
+        'Verify a signed GitBills Bill-of-Exchange endorsement hop/chain, an atomic issue-to-merge GitBill '
+        '(gitbills-bill/1, gitbills-bill-claim/1, or {bill, claim} bundle), OR a diff-bound execution attestation '
+        '(gitbills-attestation/1 JSON or GitBills-Attestation: <base64url> Git commit trailer) offline over '
+        'secp256k1 Schnorr and BLAKE2b-256: nothing is sent, nothing is written, and no shell or network call runs.'),
     'parameters': {
         'type': 'object',
         'properties': {
             'bill': {'type': 'string',
-                     'description': 'JSON string of an endorsement hop/chain or an issue bill/claim/bundle.'},
+                     'description': 'JSON string (or commit trailer) of an endorsement chain, bill, or attestation.'},
             'now_ms': {'type': 'integer',
                        'description': 'Optional UTC epoch time in milliseconds for deterministic expiry verification.'},
         },
@@ -142,7 +142,26 @@ VERIFY_BILL_SCHEMA = {
         'additionalProperties': False,
     },
 }
-SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA, VERIFY_BILL_SCHEMA)
+CLEAR_SCHEMA = {
+    'name': 'gitbills_clear',
+    'description': (
+        'Solve or verify a deterministic multilateral cycle-canceling obligation set-off batch '
+        '(gitbills-clearing-batch/1) offline: nothing is sent, nothing is written, and no shell or network call runs. '
+        'Pass a JSON list of unpaid obligations ({obligation_id, kind, debtor_handle, creditor_handle, amount_units, '
+        'ref}) to cancel 2-party bilateral counter-claims and 3..8-party directed debt cycles at par, OR pass an '
+        'existing gitbills-clearing-batch/1 JSON object to verify per-participant net-equity conservation and '
+        'batch_sha256.'),
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'input': {'type': 'string',
+                      'description': 'JSON string of an obligations array (solve) or clearing batch object (verify).'},
+        },
+        'required': ['input'],
+        'additionalProperties': False,
+    },
+}
+SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA, VERIFY_BILL_SCHEMA, CLEAR_SCHEMA)
 TOOL_NAMES = tuple(s['name'] for s in SCHEMAS)
 
 
@@ -393,10 +412,13 @@ def verify_bill(args) -> dict:
     if isinstance(raw, str):
         if len(raw) > MAX_TEXT_ARG:
             raise _BadArguments('bill is over %d characters.' % MAX_TEXT_ARG)
+        trailer_obj = parse_attestation_trailer(raw)
+        if trailer_obj is not None:
+            return verify_attestation(trailer_obj)
         try:
             payload = json.loads(raw)
         except ValueError as e:
-            raise _BadArguments('bill must be valid JSON.') from e
+            raise _BadArguments('bill must be valid JSON or contain a GitBills-Attestation trailer.') from e
     elif isinstance(raw, (list, dict)):
         payload = raw
     else:
@@ -404,9 +426,46 @@ def verify_bill(args) -> dict:
     if not isinstance(payload, (list, dict)):
         raise _BadArguments('bill JSON must decode to a hop object or list of hops.')
     now_ms = _int_arg(args, 'now_ms', None, 1, MAX_EPOCH_MS)
+    if isinstance(payload, dict) and (
+            payload.get('protocol') == ATTESTATION_PROTOCOL
+            or 'attestation' in payload or 'attester_handle' in payload):
+        return verify_attestation(payload)
     if is_issue_bill_payload(payload):
         return verify_issue_bill_payload(payload, now_ms=now_ms)
     return verify_endorsement_chain(payload, now_ms=now_ms)
+
+
+def clear_obligations(args) -> dict:
+    raw = args.get('input')
+    if raw is None:
+        raise _BadArguments('input is required.')
+    if isinstance(raw, str):
+        if len(raw) > MAX_TEXT_ARG:
+            raise _BadArguments('input is over %d characters.' % MAX_TEXT_ARG)
+        try:
+            payload = json.loads(raw)
+        except ValueError as e:
+            raise _BadArguments('input must be valid JSON.') from e
+    elif isinstance(raw, (list, dict)):
+        payload = raw
+    else:
+        raise _BadArguments('input must be a JSON string, obligations list, or clearing batch object.')
+    if isinstance(payload, list):
+        out = solve_multilateral_clearing(payload)
+        out['ok'] = True
+        out['mode'] = 'solve'
+        return out
+    if isinstance(payload, dict):
+        if payload.get('protocol') == CLEARING_BATCH_PROTOCOL or 'batch' in payload or 'batch_sha256' in payload:
+            out = verify_clearing_batch(payload)
+            out['mode'] = 'verify'
+            return out
+        if isinstance(payload.get('obligations'), list):
+            out = solve_multilateral_clearing(payload['obligations'])
+            out['ok'] = True
+            out['mode'] = 'solve'
+            return out
+    raise _BadArguments('input JSON must be an obligations list or a gitbills-clearing-batch/1 object.')
 
 
 def error_payload(e) -> dict:
@@ -434,6 +493,8 @@ def run(name, args, session_cwd=None, confine=True) -> dict:
             out = standing(args)
         elif name == 'gitbills_verify_bill':
             out = verify_bill(args)
+        elif name == 'gitbills_clear':
+            out = clear_obligations(args)
         else:
             raise _BadArguments('No such tool: %s.' % display_text(name, 60))
         out.setdefault('ok', True)

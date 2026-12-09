@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from helpers import bill, issue_bill, remote, schnorr, tools
+from helpers import attest, bill, clear, issue_bill, remote, schnorr, tools
 
 CHAIN_ID = 'vend_a1b2c3d4e5f60718'
 EXPIRES = '2026-12-30T00:00:00Z'
@@ -87,7 +87,7 @@ class ValidChains(unittest.TestCase):
         self.assertEqual(out['distinct_holders_velocity'], 3)
         self.assertIs(out['loop_closed'], True)
         self.assertEqual(out['chain_sha256'], bill.endorse_hop_digest(hops[2]))
-        self.assertEqual(out['plugin'], 'gitbills 0.2.1')
+        self.assertEqual(out['plugin'], 'gitbills 0.3.0')
 
 
 class AtomicIssueBillVerification(unittest.TestCase):
@@ -120,10 +120,56 @@ class AtomicIssueBillVerification(unittest.TestCase):
         self.assertEqual(out['amount_units'], 150_000)
         self.assertEqual(out['issuer_handle'], 'alice')
         self.assertEqual(out['claimant_handle'], 'bob')
-        self.assertEqual(out['plugin'], 'gitbills 0.2.1')
+        self.assertEqual(out['plugin'], 'gitbills 0.3.0')
         tampered = dict(signed_claim, merge_commit_sha='0' * 40)
         bad = run({'bill': json.dumps({'bill': signed_bill, 'claim': tampered}), 'now_ms': NOW_MS})
         self.assertEqual((bad['ok'], bad['reason']), (False, 'invalid_claim_signature'))
+
+
+class ExecutionAttestationAndMultilateralClearing(unittest.TestCase):
+    def test_git_commit_trailer_attestation_verifies_offline(self):
+        signed_att = attest.sign_attestation({
+            'attestation_id': 'gba_1122334455667788',
+            'attester_handle': 'alice',
+            'repo': 'pylint-dev/pylint',
+            'pr_number': 11948,
+            'base_sha': 'f387929aad43ea627c3ea7f149b9f3a3460a63ae',
+            'head_sha': '1ba1516ffbbf950a57a4ee9b230358b3633be060',
+            'diff_sha256': '0ff823cad2f4072d9e04a9b1e381c00ab0c4358c88056fd67fd1ec7a5e6b0812',
+            'test_files': ['tests/functional/l/logging/logging_too_many_args_new_style.py'],
+            'test_command': 'pytest tests/test_functional.py -k logging',
+            'fail_before_exit': 1,
+            'pass_after_exit': 0,
+            'risk_grade': 'A',
+            'created_at': '2026-12-08T23:00:00Z',
+        }, ALICE_SK, deterministic=True)
+        commit_msg = 'Fix logging-too-many-args\n\n' + attest.format_attestation_trailer(signed_att) + '\n'
+        with mock.patch.object(remote, 'DEFAULT_OPENER', side_effect=AssertionError('network touched')):
+            out = run({'bill': commit_msg})
+        self.assertTrue(out['ok'], out)
+        self.assertEqual(out['protocol'], 'gitbills-attestation/1')
+        self.assertEqual(out['repo'], 'pylint-dev/pylint')
+        self.assertEqual(out['pr_number'], 11948)
+        self.assertEqual(out['attester_handle'], 'alice')
+
+    def test_multilateral_cycle_canceling_clearing_conserves_net_equity(self):
+        obs = [
+            {'obligation_id': 'gbb_0000000000000001', 'kind': 'issue_bill', 'debtor_handle': 'alice',
+             'creditor_handle': 'bob', 'amount_units': 150_000, 'ref': 'astral-sh/ruff#31603'},
+            {'obligation_id': 'gbs_0000000000000002', 'kind': 'scout_bill', 'debtor_handle': 'bob',
+             'creditor_handle': 'carol', 'amount_units': 100_000, 'ref': 'pylint-dev/pylint#11948'},
+            {'obligation_id': 'vend_0000000000000003', 'kind': 'endorsement', 'debtor_handle': 'carol',
+             'creditor_handle': 'alice', 'amount_units': 120_000, 'ref': 'pytest-dev/pytest#15560'},
+        ]
+        with mock.patch.object(remote, 'DEFAULT_OPENER', side_effect=AssertionError('network touched')):
+            solved = tools.run('gitbills_clear', {'input': json.dumps(obs)})
+            verified = tools.run('gitbills_clear', {'input': json.dumps(solved)})
+        self.assertTrue(solved['ok'], solved)
+        self.assertEqual(solved['gross_obligations_units'], 370_000)
+        self.assertEqual(solved['multilateral_cycle_extinguished_units'], 300_000)
+        self.assertEqual(solved['net_residual_units'], 70_000)
+        self.assertTrue(verified['ok'], verified)
+        self.assertTrue(verified['net_equity_conserved'])
 
     def test_single_hop_and_wrapped_payload_shapes_verify_through_the_handler(self):
         hops = _circular_three_hop_chain()

@@ -1,17 +1,17 @@
 name: gitbills
-version: 0.2.1
+version: 0.3.0
 description: >-
-  GitBills for Hermes: a pre-PR guardrail and five read-only tools for pull requests and signed Bills of Exchange, with
-  no credentials, no accounts and no dependencies. Before a shell call runs `gh pr create` (or `gh pr new`), its
-  pre_tool_call hook checks offline, with the system git, what the pull request would publish, and blocks it on a leaked
-  credential, a Trojan Source bidi character, a new symbolic link, .env or AI scratch file, or an explicit AGENTS.md
-  policy violation (preflight_guard, on by default). gitbills_preflight checks a checkout or a diff offline (14 security
-  rules, anti-slop heuristics, AGENTS.md policy: a verdict, an A-F grade and a two-line receipt for the pull request
-  body); gitbills_policy reads an AGENTS.md policy; gitbills_triage sorts a public repository's open pull requests;
-  gitbills_standing shows a GitHub login's public cross-repository pull request record; gitbills_verify_bill verifies a
-  signed secp256k1 Schnorr Bill-of-Exchange endorsement hop/chain or atomic issue-to-merge GitBill offline, including
-  circular par set-off and velocity. Only gitbills_policy (for OWNER/REPO), gitbills_triage and gitbills_standing use
-  the network: public reads of api.github.com, without credentials.
+  GitBills for Hermes: a pre-PR guardrail and six read-only tools for pull requests, execution attestations, signed
+  Bills of Exchange and multilateral obligation clearing, with no credentials, no accounts and no dependencies. Before a
+  shell call runs `gh pr create` (or `gh pr new`), its pre_tool_call hook checks offline, with the system git, what the
+  pull request would publish, and blocks it on a leaked credential, a Trojan Source bidi character, a new symbolic link,
+  .env or AI scratch file, or an explicit AGENTS.md policy violation (preflight_guard, on by default).
+  gitbills_preflight checks a checkout or a diff offline; gitbills_policy reads an AGENTS.md policy; gitbills_triage
+  sorts a public repository's open pull requests; gitbills_standing shows a GitHub login's public cross-repository pull
+  request record; gitbills_verify_bill verifies a signed secp256k1 Schnorr Bill-of-Exchange chain, atomic issue bill or
+  execution attestation offline; gitbills_clear solves or verifies a deterministic multilateral cycle-canceling set-off
+  batch offline. Only gitbills_policy (for OWNER/REPO), gitbills_triage and gitbills_standing use the network: public
+  reads of api.github.com, without credentials.
 author: Fitz Doud
 license: MIT
 homepage: https://gitbills.com
@@ -23,6 +23,7 @@ provides_tools:
   - gitbills_triage
   - gitbills_standing
   - gitbills_verify_bill
+  - gitbills_clear
 provides_hooks:
   - pre_tool_call
 provides_middleware: []

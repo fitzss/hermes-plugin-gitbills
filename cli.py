@@ -48,9 +48,12 @@ def setup(parser):
     p = subs.add_parser('standing', help="a login's public cross-repository pull request standing (GitHub)")
     p.add_argument('gb_login', metavar='LOGIN')
     _formats(p, markdown=True)
-    p = subs.add_parser('verify-bill', help='verify a signed Bill-of-Exchange hop or chain offline (no network)')
-    p.add_argument('gb_bill', metavar='FILE|-', help='JSON file of a signed hop or chain (or - for standard input)')
+    p = subs.add_parser('verify-bill', help='verify a signed bill, endorsement chain or attestation offline')
+    p.add_argument('gb_bill', metavar='FILE|-', help='JSON or commit trailer file (or - for standard input)')
     p.add_argument('--now-ms', dest='gb_now_ms', type=int, help='UTC epoch ms for deterministic expiry checks')
+    _formats(p)
+    p = subs.add_parser('clear', help='solve or verify a multilateral cycle-canceling set-off batch offline')
+    p.add_argument('gb_clear', metavar='FILE|-', help='JSON obligations list or clearing batch file (- for stdin)')
     _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
@@ -213,6 +216,17 @@ def _verify_bill(args):
     return code
 
 
+def _clear(args):
+    raw = _read(args.gb_clear, tools.MAX_TEXT_ARG, 'clearing file')
+    if raw is None:
+        return 2
+    result = tools.run('gitbills_clear', {'input': raw})
+    code = _show(result, args, lambda r: json.dumps(r, indent=2))
+    if code == 0 and result.get('ok') is False:
+        return 1
+    return code
+
+
 def _guard(args):
     cwd = gitbills_guard.call_cwd({'workdir': args.gb_cwd} if args.gb_cwd else {}, os.getcwd())
     parsed = gitbills_guard.parse_command(args.gb_command)
@@ -241,9 +255,11 @@ def run(args, ctx):
         return _standing(args)
     if cmd == 'verify-bill':
         return _verify_bill(args)
+    if cmd == 'clear':
+        return _clear(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
          'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
-         'guard COMMAND')
+         'clear FILE|- | guard COMMAND')
     return 2
