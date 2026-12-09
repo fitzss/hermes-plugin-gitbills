@@ -10,6 +10,7 @@ import sys
 
 from . import checkout, gitbills_guard, tools
 from .gb_core.bill import format_endorse_verify_terminal
+from .gb_core.feed import DEFAULT_FEED_LIMIT, format_par_scorecard_terminal, format_work_feed_terminal
 from .gb_core.policy import format_policy_terminal, parse_policy
 from .gb_core.preflight import MAX_BODY_CHARS, format_preflight_terminal
 from .gb_core.diff import MAX_DIFF_BYTES
@@ -54,6 +55,14 @@ def setup(parser):
     _formats(p)
     p = subs.add_parser('clear', help='solve or verify a multilateral cycle-canceling set-off batch offline')
     p.add_argument('gb_clear', metavar='FILE|-', help='JSON obligations list or clearing batch file (- for stdin)')
+    _formats(p)
+    p = subs.add_parser('work-feed', help='read open residuals, scout bills and challenges from gitbills.com')
+    p.add_argument('--viewer', dest='gb_viewer', help='optional GitBills handle')
+    p.add_argument('--repo', dest='gb_repo', help='optional OWNER/REPO filter')
+    p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_FEED_LIMIT, help='1-50 (default 20)')
+    _formats(p)
+    p = subs.add_parser('par-scorecard', help='read Suffolk par clearing rates and challenge integrity (gitbills.com)')
+    p.add_argument('gb_handle', nargs='?', metavar='HANDLE', help='optional GitBills handle')
     _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
@@ -103,8 +112,9 @@ def _read(path, max_bytes, what):
 
 def _code(result):
     if result.get('error'):
-        return 2 if result['error'].get('code') in ('bad_arguments', 'invalid_repo', 'invalid_login', 'invalid_base',
-                                                   'invalid_field', 'invalid_diff', 'diff_too_large') else 1
+        return 2 if result['error'].get('code') in ('bad_arguments', 'invalid_repo', 'invalid_login', 'invalid_handle',
+                                                   'invalid_base', 'invalid_field', 'invalid_diff',
+                                                   'diff_too_large') else 1
     return 0
 
 
@@ -132,7 +142,7 @@ def _status(ctx):
          % ('off' if setting is False else 'on', SETTING_KEY, SETTING_KEY))
     _out('  git it runs: %s' % (git or 'none found outside this folder (checks of the change are skipped)'))
     _out('  tools: %s (read-only)' % ', '.join(tools.TOOL_NAMES))
-    _out('  network: api.github.com only, without credentials, for policy OWNER/REPO, triage and standing')
+    _out('  network: api.github.com and gitbills.com only, without credentials, for public reads')
     return 0
 
 
@@ -202,6 +212,22 @@ def _standing(args):
     return _show(tools.run('gitbills_standing', {'login': args.gb_login}), args, format_standing_terminal, 'markdown')
 
 
+def _format_verify_bill_terminal(res):
+    if 'hop_count' in res or not res.get('ok'):
+        return format_endorse_verify_terminal(res)
+    proto = res.get('protocol') or res.get('kind') or 'gitbills'
+    if proto == 'gitbills-residual-settle/1':
+        return ('GitBills bill verification: valid (%s, %s, @%s -> @%s, %d units)'
+                % (proto, res['residual_id'], res['debtor_handle'], res['creditor_handle'], res['amount_units']))
+    if proto == 'gitbills-challenge/1':
+        return ('GitBills bill verification: valid (%s, %s, %s by @%s)'
+                % (proto, res['challenge_id'], res['outcome'], res['challenger_handle']))
+    if proto == 'gitbills-attestation/1':
+        return ('GitBills bill verification: valid (%s, %s, %s#%d by @%s)'
+                % (proto, res['attestation_id'], res['repo'], res['pr_number'], res['attester_handle']))
+    return 'GitBills bill verification: valid (%s)' % proto
+
+
 def _verify_bill(args):
     raw = _read(args.gb_bill, tools.MAX_TEXT_ARG, 'bill file')
     if raw is None:
@@ -210,7 +236,7 @@ def _verify_bill(args):
     if args.gb_now_ms is not None:
         call['now_ms'] = args.gb_now_ms
     result = tools.run('gitbills_verify_bill', call)
-    code = _show(result, args, format_endorse_verify_terminal)
+    code = _show(result, args, _format_verify_bill_terminal)
     if code == 0 and result.get('ok') is False:
         return 1
     return code
@@ -225,6 +251,20 @@ def _clear(args):
     if code == 0 and result.get('ok') is False:
         return 1
     return code
+
+
+def _work_feed(args):
+    call = {'limit': args.gb_limit}
+    if args.gb_viewer is not None:
+        call['viewer'] = args.gb_viewer
+    if args.gb_repo is not None:
+        call['repo'] = args.gb_repo
+    return _show(tools.run('gitbills_work_feed', call), args, format_work_feed_terminal)
+
+
+def _par_scorecard(args):
+    call = {'handle': args.gb_handle} if args.gb_handle is not None else {}
+    return _show(tools.run('gitbills_par_scorecard', call), args, format_par_scorecard_terminal)
 
 
 def _guard(args):
@@ -257,9 +297,13 @@ def run(args, ctx):
         return _verify_bill(args)
     if cmd == 'clear':
         return _clear(args)
+    if cmd == 'work-feed':
+        return _work_feed(args)
+    if cmd == 'par-scorecard':
+        return _par_scorecard(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
          'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
-         'clear FILE|- | guard COMMAND')
+         'clear FILE|- | work-feed [--viewer H] [--repo R] [--limit N] | par-scorecard [HANDLE] | guard COMMAND')
     return 2

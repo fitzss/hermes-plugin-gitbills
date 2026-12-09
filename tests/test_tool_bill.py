@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from helpers import attest, bill, clear, issue_bill, remote, schnorr, tools
+from helpers import attest, bill, challenge, clear, issue_bill, remote, schnorr, tools
 
 CHAIN_ID = 'vend_a1b2c3d4e5f60718'
 EXPIRES = '2026-12-30T00:00:00Z'
@@ -87,7 +87,7 @@ class ValidChains(unittest.TestCase):
         self.assertEqual(out['distinct_holders_velocity'], 3)
         self.assertIs(out['loop_closed'], True)
         self.assertEqual(out['chain_sha256'], bill.endorse_hop_digest(hops[2]))
-        self.assertEqual(out['plugin'], 'gitbills 0.4.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.5.0')
 
 
 class AtomicIssueBillVerification(unittest.TestCase):
@@ -120,7 +120,7 @@ class AtomicIssueBillVerification(unittest.TestCase):
         self.assertEqual(out['amount_units'], 150_000)
         self.assertEqual(out['issuer_handle'], 'alice')
         self.assertEqual(out['claimant_handle'], 'bob')
-        self.assertEqual(out['plugin'], 'gitbills 0.4.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.5.0')
         tampered = dict(signed_claim, merge_commit_sha='0' * 40)
         bad = run({'bill': json.dumps({'bill': signed_bill, 'claim': tampered}), 'now_ms': NOW_MS})
         self.assertEqual((bad['ok'], bad['reason']), (False, 'invalid_claim_signature'))
@@ -172,7 +172,6 @@ class ExecutionAttestationAndMultilateralClearing(unittest.TestCase):
         self.assertTrue(verified['net_equity_conserved'])
 
     def test_residual_settlement_and_challenge_verify_offline(self):
-        from gb_core import challenge, clear
         signed_res = clear.sign_residual_settlement({
             'residual_id': 'gbr_1122334455667788',
             'batch_sha256': '38c956c67e4dbc98a3e07574c45552c3d9893fe2afe773eba5aae005544fa635',
@@ -197,11 +196,22 @@ class ExecutionAttestationAndMultilateralClearing(unittest.TestCase):
         }, BOB_SK, deterministic=True)
         with mock.patch.object(remote, 'DEFAULT_OPENER', side_effect=AssertionError('network touched')):
             res_out = tools.run('gitbills_clear', {'input': json.dumps(signed_res)})
+            res_via_verify = run({'bill': json.dumps(signed_res)})
+            res_wrapped = run({'bill': json.dumps({'settlement': signed_res})})
             ch_out = run({'bill': json.dumps(signed_ch)})
         self.assertTrue(res_out['ok'], res_out)
         self.assertEqual(res_out['mode'], 'verify_residual')
+        self.assertTrue(res_via_verify['ok'], res_via_verify)
+        self.assertEqual(res_via_verify['protocol'], 'gitbills-residual-settle/1')
+        self.assertEqual(res_via_verify['residual_id'], 'gbr_1122334455667788')
+        self.assertTrue(res_wrapped['ok'], res_wrapped)
         self.assertTrue(ch_out['ok'], ch_out)
         self.assertEqual(ch_out['outcome'], 'disputed')
+
+        bad_res = dict(signed_res, preimage='0' * 64)
+        self.assertIs(run({'bill': json.dumps(bad_res)})['ok'], False)
+        bad_ch = dict(signed_ch, observed_pass_after_exit=2)
+        self.assertIs(run({'bill': json.dumps(bad_ch)})['ok'], False)
 
     def test_single_hop_and_wrapped_payload_shapes_verify_through_the_handler(self):
         hops = _circular_three_hop_chain()

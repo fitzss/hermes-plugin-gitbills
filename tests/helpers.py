@@ -47,7 +47,9 @@ schnorr = importlib.import_module(PKG + '.gb_core.schnorr')
 bill = importlib.import_module(PKG + '.gb_core.bill')
 issue_bill = importlib.import_module(PKG + '.gb_core.issue_bill')
 attest = importlib.import_module(PKG + '.gb_core.attest')
+challenge = importlib.import_module(PKG + '.gb_core.challenge')
 clear = importlib.import_module(PKG + '.gb_core.clear')
+feed = importlib.import_module(PKG + '.gb_core.feed')
 text = importlib.import_module(PKG + '.gb_core.text')
 version = importlib.import_module(PKG + '.gb_core.version')
 
@@ -228,18 +230,23 @@ class FakeResponse:
 class FakeGitHub:
     """handler(path, query) -> (status, body[, headers]); every request is kept in requests (urllib Request objects)."""
 
-    def __init__(self, handler):
-        self.handler, self.requests = handler, []
+    def __init__(self, handler, host='api.github.com'):
+        self.handler, self.host, self.requests = handler, host, []
 
     def open(self, req, timeout=None):
         u = urllib.parse.urlsplit(req.full_url)
-        assert u.scheme == 'https' and u.netloc == 'api.github.com', req.full_url
+        assert u.scheme == 'https' and u.netloc == self.host, req.full_url
         self.requests.append(req)
         answer = self.handler(u.path, dict(urllib.parse.parse_qsl(u.query)))
         return FakeResponse(*answer)
 
     def paths(self):
         return [urllib.parse.urlsplit(r.full_url).path for r in self.requests]
+
+
+class FakeGitBills(FakeGitHub):
+    def __init__(self, handler):
+        super().__init__(handler, host='gitbills.com')
 
 
 def routes(table, default=(404, {'message': 'Not Found'})):

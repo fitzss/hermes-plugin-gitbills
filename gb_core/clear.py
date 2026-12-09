@@ -406,7 +406,9 @@ def sign_residual_settlement(fields: dict, secret_key, *, deterministic: bool = 
 
 
 def verify_residual_settlement(inp) -> dict:
-    rec = (inp['residual_settlement'] if _is_obj(inp) and _is_obj(inp.get('residual_settlement')) else inp)
+    rec = (inp['residual_settlement'] if _is_obj(inp) and _is_obj(inp.get('residual_settlement'))
+           else inp['settlement'] if _is_obj(inp) and 'signature' not in inp and _is_obj(inp.get('settlement'))
+           else inp)
     if not _is_obj(rec) or rec.get('protocol') != RESIDUAL_SETTLE_PROTOCOL:
         return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_protocol'}
     try:

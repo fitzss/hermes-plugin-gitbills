@@ -12,11 +12,12 @@ from helpers import GITHUB_TOKEN, SHELL_TOOLS, Ctx, guard, plugin, rmtree, tools
 
 
 class Registration(unittest.TestCase):
-    def test_register_adds_six_tools_one_hook_the_command_and_the_skill(self):
+    def test_register_adds_eight_tools_one_hook_the_command_and_the_skill(self):
         ctx = Ctx()
         plugin.register(ctx)
         self.assertEqual(list(ctx.tools), ['gitbills_preflight', 'gitbills_policy', 'gitbills_triage',
-                                           'gitbills_standing', 'gitbills_verify_bill', 'gitbills_clear'])
+                                           'gitbills_standing', 'gitbills_verify_bill', 'gitbills_clear',
+                                           'gitbills_work_feed', 'gitbills_par_scorecard'])
         self.assertEqual(list(ctx.hooks), ['pre_tool_call'])
         self.assertEqual(len(ctx.hooks['pre_tool_call']), 1)
         self.assertEqual(list(ctx.cli), ['gitbills'])
@@ -41,14 +42,14 @@ class Registration(unittest.TestCase):
             register_skill = None
         ctx = Old()
         plugin.register(ctx)
-        self.assertEqual(len(ctx.tools), 6)
+        self.assertEqual(len(ctx.tools), 8)
 
         class Refusing(Ctx):
             def register_skill(self, *args, **kwargs):
                 raise ValueError('a skill of that name is registered')
         ctx = Refusing()
         plugin.register(ctx)
-        self.assertEqual(len(ctx.tools), 6)
+        self.assertEqual(len(ctx.tools), 8)
 
     def test_tools_have_no_check_fn_and_need_no_environment(self):
         calls = []
@@ -57,7 +58,7 @@ class Registration(unittest.TestCase):
             def register_tool(self, name, toolset, schema, handler, **kwargs):
                 calls.append((name, toolset, kwargs))
         plugin.register(Recording())
-        self.assertEqual([c[1] for c in calls], ['gitbills'] * 6)
+        self.assertEqual([c[1] for c in calls], ['gitbills'] * 8)
         for name, _, kwargs in calls:
             self.assertNotIn('check_fn', kwargs, name)
             self.assertNotIn('requires_env', kwargs, name)

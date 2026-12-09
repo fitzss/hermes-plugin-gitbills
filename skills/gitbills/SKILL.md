@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.4.0
+version: 0.5.0
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]
@@ -25,7 +25,10 @@ credentials. It does not judge whether the change is good: that stays with you a
 - When the repository has an `AGENTS.md` (or `.github/AGENTS.md`) that may say how agents may contribute.
 - When the GitBills plugin's guardrail answered "GitBills Pre-PR Guardrail blocked `gh pr create`": it names the
   problems; this skill is how you find all of them and fix them.
-- When verifying a signed Bill-of-Exchange endorsement hop or chain offline (`gitbills_verify_bill`).
+- When verifying a signed Bill-of-Exchange endorsement hop or chain, an atomic issue bill, an execution attestation,
+  an execution challenge (`gitbills-challenge/1`) or a residual settlement receipt (`gitbills-residual-settle/1`)
+  offline (`gitbills_verify_bill`), solving or verifying multilateral obligation clearing (`gitbills_clear`), or
+  reading the public worker feed (`gitbills_work_feed`) and Suffolk par scorecard (`gitbills_par_scorecard`).
 
 ## Prerequisites
 
@@ -67,9 +70,12 @@ merge base with the upstream (else origin) default branch.
 
 The tool returns the same verdict, `risk_grade` (A to F), `findings` (most severe first, each with its remediation)
 and `markdown_receipt`. The command's `--markdown` prints the two-line receipt; `--json` prints the whole report
-(`gitbills-preflight/1`). For signed Bill-of-Exchange payloads, call `gitbills_verify_bill` with `bill` set to the JSON
-hop or chain: it checks secp256k1 Schnorr signatures, SHA-256 hash links, holder continuity, circular par set-off
-(`loop_closed`) and `velocity_multiplier` offline, without network calls.
+(`gitbills-preflight/1`). For signed Bill-of-Exchange chains, atomic bills, attestations, execution challenges
+(`gitbills-challenge/1`) or residual settlement receipts (`gitbills-residual-settle/1`), call `gitbills_verify_bill`
+with `bill` set to the JSON payload (or commit trailer): it checks secp256k1 Schnorr signatures, SHA-256 hash links and
+preimages, holder continuity, circular par set-off (`loop_closed`) and `velocity_multiplier` offline. Use
+`gitbills_work_feed` to inspect open residuals, scout bills and challenge queue items on gitbills.com, and
+`gitbills_par_scorecard` to read per-agent Suffolk par clearing rates and challenge integrity.
 
 ## Procedure
 

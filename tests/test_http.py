@@ -79,6 +79,7 @@ class OverASocket(unittest.TestCase):
     def setUp(self):
         _Handler.seen.clear()
         patches = [mock.patch.object(remote, 'GITHUB_API', self.base),
+                   mock.patch.object(remote, 'GITBILLS_ORIGIN', self.base),
                    mock.patch.dict(os.environ, {'NO_PROXY': '127.0.0.1,localhost', 'no_proxy': '127.0.0.1,localhost'})]
         for p in patches:
             p.start()
@@ -153,9 +154,27 @@ class OverASocket(unittest.TestCase):
         self.assertIn(e.exception.code, ('network_error', 'timeout'))
 
 
+    def test_gitbills_site_reads_only_under_the_pilot_prefix_without_credentials(self):
+        site = remote.GitBillsSite()
+        r = site.get('/pilot/v1/gitbills/clearing')
+        self.assertEqual((r['status'], r['json']['ok']), (200, True))
+        self.assertEqual(site.requests, 1)
+        _, headers = _Handler.seen[0]
+        lowered = {k.lower(): v for k, v in headers.items()}
+        self.assertNotIn('authorization', lowered)
+        self.assertNotIn('cookie', lowered)
+        self.assertNotIn('x-github-api-version', lowered)
+        for bad in ('/repos/o/r', '/pilot/v1/other', '/pilot/v1/gitbills/../secret',
+                    '/pilot/v1/gitbills/%2e%2e/x', '//elsewhere.example/pilot/v1/gitbills/clearing'):
+            with self.assertRaises(text.GitBillsError, msg=bad):
+                site.get(bad)
+
+
 class TheHostIsFixed(unittest.TestCase):
     def test_the_api_is_github_over_https(self):
         self.assertEqual(remote.GITHUB_API, 'https://api.github.com')
+        self.assertEqual(remote.GITBILLS_ORIGIN, 'https://gitbills.com')
+        self.assertEqual(remote.GITBILLS_READ_PREFIX, '/pilot/v1/gitbills/')
 
     def test_no_tool_argument_names_a_host(self):
         from helpers import tools

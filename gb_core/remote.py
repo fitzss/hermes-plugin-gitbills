@@ -1,14 +1,16 @@
-"""Public GitHub reads for gitbills_policy, gitbills_triage and gitbills_standing.
+"""Public reads of two fixed hosts: GitHub for gitbills_policy, gitbills_triage and gitbills_standing, and GitBills for
+gitbills_work_feed and gitbills_par_scorecard.
 
-api.github.com only (GITHUB_API; no caller can name another host), with no credentials of any kind: no Authorization
-header is sent to GitHub, and this code reads no environment variable. The one thing taken from the environment is
-urllib's own: the standard proxy settings (HTTPS_PROXY and NO_PROXY, or the system proxy on Windows and macOS), as
-any HTTP client honors them; a proxy's own login, when its URL names one, goes to that proxy only, and the TLS
-certificate checked is still api.github.com's. Redirects are refused. Every request has one total deadline once
-connected (a watchdog shuts its connection, since urllib's timeout only bounds each read; connecting has the same
-timeout), every tool call one budget for all its requests (GitHub), and every answer is read up to a byte cap.
-GitHub's own error text is never echoed (a rate-limit answer names the caller's IP address); answers are checked
-field by field before anything is shown.
+api.github.com (GITHUB_API) and gitbills.com (GITBILLS_ORIGIN) only: no caller can name another host. No credentials
+of any kind: no Authorization header is sent to either, and this code reads no environment variable. The one thing
+taken from the environment is urllib's own: the standard proxy settings (HTTPS_PROXY and NO_PROXY, or the system proxy
+on Windows and macOS), as any HTTP client honors them; a proxy's own login, when its URL names one, goes to that proxy
+only, and the TLS certificate checked is still the host's own. Redirects are refused. Every request has one total
+deadline once connected (a watchdog shuts its connection, since urllib's timeout only bounds each read; connecting has
+the same timeout), every tool call one budget for all its requests (GitHub, GitBillsSite), and every answer is read up
+to a byte cap. Neither host's own error text is ever echoed (a rate-limit answer names the caller's IP address);
+answers are checked field by field before anything is shown. GitBillsSite reads only GET paths under
+/pilot/v1/gitbills/ (GITBILLS_READ_PREFIX).
 """
 from __future__ import annotations
 
@@ -30,6 +32,8 @@ from .version import USER_AGENT
 from .vouch import clean_repo
 
 GITHUB_API = 'https://api.github.com'
+GITBILLS_ORIGIN = 'https://gitbills.com'
+GITBILLS_READ_PREFIX = '/pilot/v1/gitbills/'
 API_VERSION = '2022-11-28'
 TIMEOUT_S = 8                           # one request, connect to last byte
 BUDGET_S = 20.0                         # every request of one tool call
@@ -121,12 +125,20 @@ def _rate_headers(res):
     return out
 
 
-def request_json(url, timeout_s=TIMEOUT_S, max_bytes=MAX_JSON_BYTES, opener=None) -> dict:
+def _github_headers():
+    return {'User-Agent': USER_AGENT, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': API_VERSION}
+
+
+def _gitbills_headers():
+    return {'User-Agent': USER_AGENT, 'Accept': 'application/json'}
+
+
+def request_json(url, timeout_s=TIMEOUT_S, max_bytes=MAX_JSON_BYTES, opener=None, headers=None) -> dict:
     """One bounded GET: {'status', 'json' (None when the answer is no JSON), 'headers' (RATE_HEADERS present)}.
-    Raises GitBillsError: timeout, network_error, redirected, response_too_large."""
+    headers: the request's headers (default: GitHub's). Raises GitBillsError: timeout, network_error, redirected,
+    response_too_large."""
     host = urlsplit(url).netloc
-    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/vnd.github+json',
-                                               'X-GitHub-Api-Version': API_VERSION}, method='GET')
+    req = urllib.request.Request(url, headers=dict(headers or _github_headers()), method='GET')
     watch = _Watch(timeout_s)
     try:
         try:
@@ -241,6 +253,52 @@ def http_fail(r, what):
     if status == 451:
         fail('unavailable', '%s is unavailable on GitHub for legal reasons (HTTP 451).' % what)
     fail('http_error', 'GitHub answered HTTP %s for %s.' % (status, what))
+
+
+class GitBillsSite:
+    """The public GitBills read API (GITBILLS_ORIGIN) for one tool call: GET paths under GITBILLS_READ_PREFIX only,
+    every request inside one budget (seconds from now), with the count of requests made. Sends no credentials."""
+
+    def __init__(self, budget_s=BUDGET_S, opener=None):
+        self.deadline = time.monotonic() + max(0.0, budget_s)
+        self.opener = opener if opener is not None else DEFAULT_OPENER
+        self.requests = 0
+
+    def get(self, path, max_bytes=MAX_JSON_BYTES) -> dict:
+        """GET GITBILLS_ORIGIN + path (path: '/pilot/v1/gitbills/...', its query already quoted): request_json's
+        answer. The path part (before any '?') holds no percent escape, '..' or '.' segment."""
+        part = path.split('?', 1)[0] if isinstance(path, str) else ''
+        if (not isinstance(path, str) or not _PATH_RE.match(path) or not path.startswith(GITBILLS_READ_PREFIX)
+                or '//' in path or '%' in part or '/../' in part or '/./' in part or part.endswith(('/..', '/.'))):
+            fail('invalid_request', 'Not a GitBills read path.')
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            fail('timeout', 'No time was left for another gitbills.com request in this call.')
+        self.requests += 1                                # every request sent counts, answered or not
+        try:
+            return request_json(GITBILLS_ORIGIN + path, min(TIMEOUT_S, left), max_bytes, self.opener,
+                                _gitbills_headers())
+        except GitBillsError as e:
+            if e.code == 'redirected':
+                fail('redirected', 'gitbills.com answered with a redirect, which is refused.')
+            raise
+
+
+def gitbills_fail(r, what):
+    """Raise the GitBillsError for a gitbills.com answer that is not a 200: not_found, rate_limited, not_public,
+    unavailable or http_error. The site's own message is never echoed."""
+    status, h = r.get('status'), r.get('headers') or {}
+    if status == 404:
+        fail('not_found', '%s was not found on gitbills.com.' % what)
+    if status == 429:
+        when = ' (it asks to wait %s s)' % h['retry-after'] if h.get('retry-after', '').isdigit() else ''
+        fail('rate_limited', 'gitbills.com rate-limited this request%s; try again later.' % when)
+    if status in (401, 403):
+        fail('not_public', 'gitbills.com does not serve %s publicly (HTTP %s); this plugin sends no credentials.'
+             % (what, status))
+    if _is_int(status) and 500 <= status <= 599:
+        fail('unavailable', 'gitbills.com could not answer for %s (HTTP %s); try again later.' % (what, status))
+    fail('http_error', 'gitbills.com answered HTTP %s for %s.' % (status, what))
 
 
 def _quote_path(path):

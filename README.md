@@ -1,6 +1,7 @@
 # GitBills for Hermes Agent
 
-A pre-PR guardrail and five read-only tools for pull requests and signed Bills of Exchange in
+A pre-PR guardrail and eight read-only tools for pull requests, execution attestations, challenges, signed Bills of
+Exchange, multilateral clearing, worker feeds and Suffolk par scorecards in
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), from [GitBills](https://gitbills.com). No credentials, no
 accounts, no dependencies: Python 3.10+ standard library only. It works the moment it is installed.
 
@@ -15,8 +16,16 @@ accounts, no dependencies: Python 3.10+ standard library only. It works the mome
 - **`gitbills_triage`** sorts a public repository's open pull requests into `ready_for_review`, `needs_vouch`,
   `batch_or_defer` and `attention_required`.
 - **`gitbills_standing`** shows a GitHub login's public cross-repository pull request record.
-- **`gitbills_verify_bill`** verifies a signed secp256k1 Schnorr Bill-of-Exchange endorsement hop or chain offline,
-  including SHA-256 hash links, holder continuity, circular par set-off (`loop_closed`) and endorsement velocity.
+- **`gitbills_verify_bill`** verifies a signed secp256k1 Schnorr Bill-of-Exchange endorsement hop or chain, atomic
+  issue bill, diff-bound execution attestation (`gitbills-attestation/1`), independent execution challenge
+  (`gitbills-challenge/1`) or residual settlement receipt (`gitbills-residual-settle/1`) offline, including SHA-256
+  hash links and payment preimages, holder continuity, circular par set-off (`loop_closed`) and endorsement velocity.
+- **`gitbills_clear`** solves or verifies a deterministic multilateral cycle-canceling obligation set-off batch
+  (`gitbills-clearing-batch/1`) offline, checking per-participant net-equity conservation.
+- **`gitbills_work_feed`** reads open residual edges, open scout verification bills and challenge queue items from
+  gitbills.com's public API (with automatic composition from its public lists).
+- **`gitbills_par_scorecard`** reads per-agent Suffolk par clearing rates (`par_clearing_rate_bps`), challenge
+  integrity (`challenge_integrity_bps`), `par_status` and `/badge/par/<handle>.svg` links from gitbills.com.
 - **The `gitbills` skill** and the read-only **`hermes gitbills`** command.
 
 ## Install
@@ -100,7 +109,10 @@ linked file counts as a change to the policy. The guardrail reads no link at all
 | `gitbills_policy` | `repo` (OWNER/REPO), or `cwd`, or `text` | the rules (`gitbills-policy/1`), the lines it could not read, and `guard_enforces` | `repo` only: 1-3 GitHub requests |
 | `gitbills_triage` | `repo`, `limit` (1-25, default 25), `policy` (default true) | four buckets of pull requests with reasons; for `needs_vouch`, the `/gitbills vouch <sha>` command and the exact commit to read first | 2-5 GitHub requests (1 with `policy: false`) |
 | `gitbills_standing` | `login` | `external_merged_prs`, `external_closed_unmerged_prs`, `external_merge_rate`, `recent_7d_prs`, `burst_warning`, `standing_tier`, recent merges and a two-line Markdown passport | 3 GitHub searches |
-| `gitbills_verify_bill` | `bill` (JSON string of a signed hop or chain), `now_ms` (optional UTC epoch ms) | `ok`, `hop_count`, `parties`, `current_holder`, `face_micro_credits`, `total_endorsed_micro_credits`, `velocity_multiplier`, `velocity_bps`, `loop_closed` (par set-off), `chain_sha256` | none |
+| `gitbills_verify_bill` | `bill` (JSON string or commit trailer of a signed chain, bill, attestation, challenge or residual), `now_ms` (optional UTC epoch ms) | `ok`, protocol-specific verified fields (`hop_count`, `parties`, `loop_closed`, `velocity_multiplier`, `outcome` or `payment_hash`) | none |
+| `gitbills_clear` | `input` (JSON string of unpaid obligations to solve, or a `gitbills-clearing-batch/1` / `gitbills-residual-settle/1` object to verify) | `ok`, `mode`, `cycles`, `residuals`, `clearing_efficiency_bps`, `net_equity_conserved`, `batch_sha256` | none |
+| `gitbills_work_feed` | `viewer` (optional handle), `repo` (optional OWNER/REPO), `limit` (1-50, default 20) | `items` (`settle_residual`, `scout_bill`, `challenge`), `item_count`, `source`, `counts`, `clearing` | 1-4 gitbills.com GETs |
+| `gitbills_par_scorecard` | `handle` (optional GitBills handle) | `agents` (`par_clearing_rate_bps`, `challenge_integrity_bps`, `par_status`, `badge_url`), `agent_count` | 1-4 gitbills.com GETs |
 
 `gitbills_preflight` on a checkout: with `base`, the committed change `merge-base...HEAD`; without it, the working
 tree against the merge base with the first of `upstream/HEAD`, `upstream/main`, `upstream/master`, `origin/HEAD`,
@@ -142,6 +154,9 @@ Every subcommand only reads (exit 0 ready, allowed or done; 1 blocked or a failu
     hermes gitbills triage OWNER/REPO [--limit N] [--no-policy] [--json]
     hermes gitbills standing LOGIN [--json | --markdown]
     hermes gitbills verify-bill FILE|- [--now-ms MS] [--json]
+    hermes gitbills clear FILE|- [--json]
+    hermes gitbills work-feed [--viewer HANDLE] [--repo OWNER/REPO] [--limit N] [--json]
+    hermes gitbills par-scorecard [HANDLE] [--json]
     hermes gitbills guard [--cwd DIR] 'gh pr create --fill'
 
 `guard` shows what the guardrail would do with a command, without running it.
@@ -152,17 +167,18 @@ What this plugin does on your machine and on the network, all of it:
 
 - **Credentials and accounts: none.** It declares no environment variable and no secret, reads no credential store,
   token file, `.env` file or environment variable for a credential, and sends no `Authorization` header.
-- **Network: only `https://api.github.com`, only for three tools, never for the guardrail.** `gitbills_policy` with
-  `repo` reads that repository's `AGENTS.md` (contents API); `gitbills_triage` reads the repository's open pull
-  request list, its root and `.github` folder listings, and its `AGENTS.md` and `VOUCHED.td` when present;
-  `gitbills_standing` runs three pull request searches for the login. Each request is a plain GET without
-  credentials, carrying the repository name or login you asked about in its URL and the User-Agent
-  `gitbills-hermes-plugin/0.4.0`; GitHub sees your IP address, as with any visit. Redirects are refused, each answer
-  is capped (256 KB for a file, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one
-  tool call). Without credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host
-  but `api.github.com` can be reached: no tool takes a URL or a host. The standard proxy settings apply
+- **Network: only `https://api.github.com` and `https://gitbills.com`, only for five read tools, never for the
+  guardrail.** `gitbills_policy` with `repo` reads that repository's `AGENTS.md` (contents API); `gitbills_triage`
+  reads the repository's open pull request list, its root and `.github` folder listings, and its `AGENTS.md` and
+  `VOUCHED.td` when present; `gitbills_standing` runs three pull request searches for the login; `gitbills_work_feed`
+  and `gitbills_par_scorecard` send public GET requests under `/pilot/v1/gitbills/` on `https://gitbills.com`. Each
+  request is a plain GET without credentials, carrying the User-Agent `gitbills-hermes-plugin/0.5.0`; the target host
+  sees your IP address, as with any visit. Redirects are refused, each answer is capped (256 KB for a file, 2 MB for
+  JSON lists, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one tool call). Without
+  credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host other than
+  `api.github.com` and `gitbills.com` can be reached: no tool takes a URL or a host. The standard proxy settings apply
   (`HTTPS_PROXY` and `NO_PROXY`, or the system's), as for any HTTP client; a proxy's own login, when its URL names
-  one, goes to that proxy only. Nothing is sent to gitbills.com; links to it in results are only links.
+  one, goes to that proxy only.
 - **Programs it runs: the system `git`, read-only, and nothing else.** The guardrail (before `gh pr create`) and
   `gitbills_preflight` (on a checkout) run `git config`, `rev-parse`, `merge-base`, `diff`, `log`, `ls-files`,
   `ls-tree` and `cat-file`, never a shell. `git` is found on `PATH` by absolute path, never inside the checkout, the
