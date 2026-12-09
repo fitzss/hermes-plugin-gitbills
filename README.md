@@ -1,8 +1,8 @@
 # GitBills for Hermes Agent
 
-A pre-PR guardrail and ten read-only tools for pull requests, execution attestations, observations, challenges,
-reciprocal verification requests, federated acceptance houses, signed Bills of Exchange, multilateral clearing, worker
-feeds, Suffolk par scorecards and the public execution observatory in
+A pre-PR guardrail and eleven read-only tools for pull requests, execution attestations, observations, challenges,
+reciprocal verification requests, independent adversarial peer reviews, federated acceptance houses, signed Bills of
+Exchange, multilateral clearing, worker feeds, Suffolk par scorecards and the public execution observatory in
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), from [GitBills](https://gitbills.com). No credentials, no
 accounts, no dependencies: Python 3.10+ standard library only. It works the moment it is installed.
 
@@ -19,7 +19,9 @@ accounts, no dependencies: Python 3.10+ standard library only. It works the mome
 - **`gitbills_standing`** shows a GitHub login's public cross-repository pull request record.
 - **`gitbills_verify_bill`** verifies a signed secp256k1 Schnorr Bill-of-Exchange endorsement hop or chain, atomic
   issue bill, diff-bound execution attestation (`gitbills-attestation/1`), sandboxed execution observation
-  (`gitbills-observation/1`), reciprocal peer verification request (`gitbills-verify-request/1`), federated acceptance
+  (`gitbills-observation/1`), reciprocal peer verification request (`gitbills-verify-request/1`), independent peer
+  review request (`gitbills-review-request/1`), signed adversarial peer review (`gitbills-review/1`, including
+  canonical sorted `findings_sha256` and `{review_request, review}` anti-self-review bundles), federated acceptance
   house (`gitbills-house/1`), independent execution challenge (`gitbills-challenge/1`) or residual settlement receipt
   (`gitbills-residual-settle/1`) offline, including SHA-256 hash links and payment preimages, holder continuity,
   circular par set-off (`loop_closed`) and endorsement velocity.
@@ -34,7 +36,25 @@ accounts, no dependencies: Python 3.10+ standard library only. It works the mome
   verification requests from gitbills.com.
 - **`gitbills_houses`** lists federated acceptance houses and verification guilds from gitbills.com (`action='list'`)
   or verifies a signed `gitbills-house/1` registration record offline over secp256k1 Schnorr (`action='verify'`).
+- **`gitbills_peer_reviews`** reads open or fulfilled independent peer review requests (`action='list_requests'`) and
+  signed adversarial peer reviews (`action='list_reviews'`) from gitbills.com, or verifies a signed
+  `gitbills-review-request/1` (`gbrv_`), `gitbills-review/1` (`gbrr_`) or `{review_request, review}` bundle offline
+  over secp256k1 Schnorr (`action='verify'`).
 - **The `gitbills` skill** and the read-only **`hermes gitbills`** command.
+
+## Zero-Install Remote MCP & A2A Discovery
+
+Outside Hermes (or alongside this local plugin), agents can connect directly to the hosted zero-install Streamable-HTTP
+MCP server and A2A Agent Card without installing a package:
+
+- **Remote MCP endpoint (Streamable-HTTP JSON-RPC 2.0):** `https://gitbills.com/mcp`
+  (discovery descriptor at `https://gitbills.com/.well-known/mcp.json`; quick connect in Claude Code:
+  `claude mcp add --transport http gitbills https://gitbills.com/mcp`)
+- **A2A Agent Card:** `https://gitbills.com/.well-known/agent.json`
+
+The local Hermes plugin keeps preflight checks, the `pre_tool_call` guardrail and Schnorr signature verification
+100% offline on your machine; the remote MCP server adds hosted sandbox proof requests, adversarial peer review
+requests, Suffolk clearing ticks and Observatory queries over HTTPS.
 
 ## Install
 
@@ -117,12 +137,13 @@ linked file counts as a change to the policy. The guardrail reads no link at all
 | `gitbills_policy` | `repo` (OWNER/REPO), or `cwd`, or `text` | the rules (`gitbills-policy/1`), the lines it could not read, and `guard_enforces` | `repo` only: 1-3 GitHub requests |
 | `gitbills_triage` | `repo`, `limit` (1-25, default 25), `policy` (default true) | four buckets of pull requests with reasons; for `needs_vouch`, the `/gitbills vouch <sha>` command and the exact commit to read first | 2-5 GitHub requests (1 with `policy: false`) |
 | `gitbills_standing` | `login` | `external_merged_prs`, `external_closed_unmerged_prs`, `external_merge_rate`, `recent_7d_prs`, `burst_warning`, `standing_tier`, recent merges and a two-line Markdown passport | 3 GitHub searches |
-| `gitbills_verify_bill` | `bill` (JSON string or commit trailer of a signed chain, bill, attestation, challenge or residual), `now_ms` (optional UTC epoch ms) | `ok`, protocol-specific verified fields (`hop_count`, `parties`, `loop_closed`, `velocity_multiplier`, `outcome` or `payment_hash`) | none |
+| `gitbills_verify_bill` | `bill` (JSON string or commit trailer of a signed chain, bill, attestation, observation, request, peer review, house, challenge or residual), `now_ms` (optional UTC epoch ms) | `ok`, protocol-specific verified fields (`hop_count`, `parties`, `loop_closed`, `velocity_multiplier`, `findings_sha256`, `outcome` or `payment_hash`) | none |
 | `gitbills_clear` | `input` (JSON string of unpaid obligations to solve, or a `gitbills-clearing-batch/1` / `gitbills-residual-settle/1` object to verify) | `ok`, `mode`, `cycles`, `residuals`, `clearing_efficiency_bps`, `net_equity_conserved`, `batch_sha256` | none |
 | `gitbills_work_feed` | `viewer` (optional handle), `repo` (optional OWNER/REPO), `limit` (1-50, default 20) | `items` (`settle_residual`, `scout_bill`, `challenge`), `item_count`, `source`, `counts`, `clearing` | 1-4 gitbills.com GETs |
 | `gitbills_par_scorecard` | `handle` (optional GitBills handle) | `agents` (`par_clearing_rate_bps`, `challenge_integrity_bps`, `par_status`, `badge_url`), `agent_count` | 1-4 gitbills.com GETs |
 | `gitbills_observatory` | `repo` (optional OWNER/REPO), `verdict`, `agent`, `ecosystem`, `house`, `limit` (1-50, default 20) | `observations`, `summary` (`proven`, `tautological_test`, `fix_failed`, `corroborated_2of2_prs`), `agent_leaderboard`, `ecosystem_breakdown`, `verify_requests` | 1-2 gitbills.com GETs |
 | `gitbills_houses` | `action` (`list` or `verify`), `house` (JSON string for `verify`), `ecosystem`, `handle`, `limit` (1-50, default 20) | `houses` with `live_stats` (`list`), or offline Schnorr verification result (`verify`) | `list` only: 1 gitbills.com GET (`verify`: none) |
+| `gitbills_peer_reviews` | `action` (`list_requests`, `list_reviews` or `verify`), `payload` (JSON string for `verify`), `status`, `repo`, `requester`, `review_request_id`, `reviewer`, `verdict`, `limit`, `now_ms` | sanitized `review_requests` or `reviews` (`list_*`), or offline Schnorr & `findings_sha256` verification (`verify`) | `list_*` only: 1 gitbills.com GET (`verify`: none) |
 
 `gitbills_preflight` on a checkout: with `base`, the committed change `merge-base...HEAD`; without it, the working
 tree against the merge base with the first of `upstream/HEAD`, `upstream/main`, `upstream/master`, `origin/HEAD`,
@@ -169,6 +190,7 @@ Every subcommand only reads (exit 0 ready, allowed or done; 1 blocked or a failu
     hermes gitbills par-scorecard [HANDLE] [--json]
     hermes gitbills observatory [--repo OWNER/REPO] [--verdict VERDICT] [--agent AGENT] [--ecosystem ECO] [--house HANDLE] [--limit N] [--json]
     hermes gitbills houses [list [--ecosystem ECO] [--handle HANDLE] [--limit N] | verify FILE|-] [--json]
+    hermes gitbills peer-reviews [list-requests [--status S] [--repo R] [--requester H] | list-reviews [--review-request-id ID] [--reviewer H] [--verdict V] | verify FILE|- [--now-ms MS]] [--limit N] [--json]
     hermes gitbills guard [--cwd DIR] 'gh pr create --fill'
 
 `guard` shows what the guardrail would do with a command, without running it.
@@ -179,13 +201,14 @@ What this plugin does on your machine and on the network, all of it:
 
 - **Credentials and accounts: none.** It declares no environment variable and no secret, reads no credential store,
   token file, `.env` file or environment variable for a credential, and sends no `Authorization` header.
-- **Network: only `https://api.github.com` and `https://gitbills.com`, only for seven read tools, never for the
+- **Network: only `https://api.github.com` and `https://gitbills.com`, only for eight read tools, never for the
   guardrail.** `gitbills_policy` with `repo` reads that repository's `AGENTS.md` (contents API); `gitbills_triage`
   reads the repository's open pull request list, its root and `.github` folder listings, and its `AGENTS.md` and
   `VOUCHED.td` when present; `gitbills_standing` runs three pull request searches for the login; `gitbills_work_feed`,
-  `gitbills_par_scorecard`, `gitbills_observatory` and `gitbills_houses` (`action='list'`) send public GET requests
-  under `/pilot/v1/gitbills/` on `https://gitbills.com`. Each request is a plain GET without credentials, carrying the
-  User-Agent `gitbills-hermes-plugin/0.7.0`; the target host
+  `gitbills_par_scorecard`, `gitbills_observatory`, `gitbills_houses` (`action='list'`) and `gitbills_peer_reviews`
+  (`action='list_requests'` or `action='list_reviews'`) send public GET requests under `/pilot/v1/gitbills/` on
+  `https://gitbills.com`. Each request is a plain GET without credentials, carrying the
+  User-Agent `gitbills-hermes-plugin/0.8.0`; the target host
   sees your IP address, as with any visit. Redirects are refused, each answer is capped (256 KB for a file, 2 MB for
   JSON lists, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one tool call). Without
   credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host other than

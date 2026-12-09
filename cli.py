@@ -15,6 +15,7 @@ from .gb_core.houses import DEFAULT_HOUSES_LIMIT, format_houses_terminal
 from .gb_core.observatory import DEFAULT_OBS_LIMIT, format_observatory_terminal
 from .gb_core.policy import format_policy_terminal, parse_policy
 from .gb_core.preflight import MAX_BODY_CHARS, format_preflight_terminal
+from .gb_core.reviews import DEFAULT_REVIEWS_LIMIT, format_peer_reviews_terminal
 from .gb_core.diff import MAX_DIFF_BYTES
 from .gb_core.policy import POLICY_MAX_BYTES
 from .gb_core.standing import format_standing_terminal
@@ -80,6 +81,20 @@ def setup(parser):
     p.add_argument('--ecosystem', dest='gb_ecosystem', help='python, javascript, typescript, rust, go or other')
     p.add_argument('--handle', dest='gb_handle', help='optional house handle filter')
     p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_HOUSES_LIMIT, help='1-50 (default 20)')
+    _formats(p)
+    p = subs.add_parser('peer-reviews', help='list peer review requests/reviews or verify one offline')
+    p.add_argument('gb_action', nargs='?',
+                   choices=('list-requests', 'list-reviews', 'list_requests', 'list_reviews', 'verify'),
+                   default='list-requests', help='list-requests (default), list-reviews or verify')
+    p.add_argument('gb_review_file', nargs='?', metavar='FILE|-', help='signed peer review JSON file or - (verify)')
+    p.add_argument('--status', dest='gb_status', help='open or fulfilled (list-requests)')
+    p.add_argument('--repo', dest='gb_repo', help='optional OWNER/REPO filter (list-requests)')
+    p.add_argument('--requester', dest='gb_requester', help='optional requester handle filter (list-requests)')
+    p.add_argument('--review-request-id', dest='gb_review_request_id', help='gbrv_<16hex> filter (list-reviews)')
+    p.add_argument('--reviewer', dest='gb_reviewer', help='optional reviewer handle filter (list-reviews)')
+    p.add_argument('--verdict', dest='gb_verdict', help='approve, changes_requested or block (list-reviews)')
+    p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_REVIEWS_LIMIT, help='1-50 (default 20)')
+    p.add_argument('--now-ms', dest='gb_now_ms', type=int, help='UTC epoch ms for expiry checks (verify)')
     _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
@@ -253,6 +268,17 @@ def _format_verify_bill_terminal(res):
     if proto == 'gitbills-house/1':
         return ('GitBills bill verification: valid (%s, %s, @%s, quorum=%d)'
                 % (proto, res['house_id'], res['house_handle'], res['min_quorum']))
+    if res.get('kind') == 'peer_review_bundle':
+        return ('GitBills bill verification: valid (peer_review_bundle, %s -> %s, %s, @%s reviewed @%s)'
+                % (res['review_request_id'], res['review_id'], res['verdict'], res['reviewer_handle'],
+                   res['requester_handle']))
+    if proto == 'gitbills-review-request/1':
+        return ('GitBills bill verification: valid (%s, %s, %s#%d, %d units by @%s)'
+                % (proto, res['review_request_id'], res['repo'], res['pr_number'], res['reward_units'],
+                   res['requester_handle']))
+    if proto == 'gitbills-review/1':
+        return ('GitBills bill verification: valid (%s, %s, %s, %d finding(s) by @%s)'
+                % (proto, res['review_id'], res['verdict'], res['finding_count'], res['reviewer_handle']))
     return 'GitBills bill verification: valid (%s)' % proto
 
 
@@ -332,6 +358,41 @@ def _houses(args):
     return _show(tools.run('gitbills_houses', call), args, format_houses_terminal)
 
 
+def _peer_reviews(args):
+    action = (getattr(args, 'gb_action', 'list-requests') or 'list-requests').replace('-', '_')
+    if action == 'verify':
+        if not args.gb_review_file:
+            _err('gitbills: peer-reviews verify requires FILE or - for standard input')
+            return 2
+        raw = _read(args.gb_review_file, tools.MAX_TEXT_ARG, 'peer review file')
+        if raw is None:
+            return 2
+        call = {'action': 'verify', 'payload': raw}
+        if args.gb_now_ms is not None:
+            call['now_ms'] = args.gb_now_ms
+        result = tools.run('gitbills_peer_reviews', call)
+        code = _show(result, args, format_peer_reviews_terminal)
+        if code == 0 and result.get('ok') is False:
+            return 1
+        return code
+    call = {'action': action, 'limit': args.gb_limit}
+    if action == 'list_requests':
+        if args.gb_status is not None:
+            call['status'] = args.gb_status
+        if args.gb_repo is not None:
+            call['repo'] = args.gb_repo
+        if args.gb_requester is not None:
+            call['requester'] = args.gb_requester
+    else:
+        if args.gb_review_request_id is not None:
+            call['review_request_id'] = args.gb_review_request_id
+        if args.gb_reviewer is not None:
+            call['reviewer'] = args.gb_reviewer
+        if args.gb_verdict is not None:
+            call['verdict'] = args.gb_verdict
+    return _show(tools.run('gitbills_peer_reviews', call), args, format_peer_reviews_terminal)
+
+
 def _guard(args):
     cwd = gitbills_guard.call_cwd({'workdir': args.gb_cwd} if args.gb_cwd else {}, os.getcwd())
     parsed = gitbills_guard.parse_command(args.gb_command)
@@ -370,11 +431,14 @@ def run(args, ctx):
         return _observatory(args)
     if cmd == 'houses':
         return _houses(args)
+    if cmd == 'peer-reviews':
+        return _peer_reviews(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
          'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
          'clear FILE|- | work-feed [--viewer H] [--repo R] [--limit N] | par-scorecard [HANDLE] | '
          'observatory [--repo R] [--verdict V] [--agent A] [--ecosystem E] [--house H] [--limit N] | '
-         'houses [list [--ecosystem E] [--handle H] [--limit N] | verify FILE|-] | guard COMMAND')
+         'houses [list [--ecosystem E] [--handle H] [--limit N] | verify FILE|-] | '
+         'peer-reviews [list-requests|list-reviews|verify FILE|-] | guard COMMAND')
     return 2

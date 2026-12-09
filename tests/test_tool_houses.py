@@ -89,7 +89,7 @@ class OfflineHouseVerification(unittest.TestCase):
                               ['python', 'rust'], ['astral-sh/ruff', 'pytest-dev/pytest'], 2, True, 'hermes', 4))
             self.assertEqual(res['tx_url'], 'https://gitbills.com/tx/gbh_0123456789abcdef')
             self.assertEqual(res['badge_url'], 'https://gitbills.com/badge/house/py-core-guild.svg')
-            self.assertEqual(res['plugin'], 'gitbills 0.7.0')
+            self.assertEqual(res['plugin'], 'gitbills 0.8.0')
 
     def test_tampering_and_invalid_fields_fail_offline_verification(self):
         signed = houses.sign_house(self._sample_fields(), OPERATOR_SK, deterministic=True)
@@ -157,7 +157,7 @@ class RemoteHousesToolAndCli(unittest.TestCase):
         self.assertTrue(out['ok'], out)
         self.assertEqual((out['protocol'], out['source'], out['house_count'], out['gitbills_requests']),
                          ('gitbills-houses/1', 'houses', 2, 1))
-        self.assertEqual(out['plugin'], 'gitbills 0.7.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.8.0')
         self.assertEqual(fake.paths(), ['/pilot/v1/gitbills/houses'])
         self.assertEqual(out['houses'][0]['tx_url'], 'https://gitbills.com/tx/gbh_1111222233334444')
         self.assertEqual(out['houses'][0]['badge_url'], 'https://gitbills.com/badge/house/py-guild.svg')

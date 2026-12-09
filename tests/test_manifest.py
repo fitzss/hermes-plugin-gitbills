@@ -1,4 +1,4 @@
-"""plugin.yaml: name gitbills, version 0.7.0, requires_hermes >=0.22.7, the ten tools in the order register() adds
+"""plugin.yaml: name gitbills, version 0.8.0, requires_hermes >=0.22.7, the eleven tools in the order register() adds
 them, one pre_tool_call hook, no middleware, no environment variables (no credentials of any kind), and the
 preflight_guard setting as Hermes's config_schema reads it (type boolean, default true). Read with the standard
 library: no YAML parser is a dependency."""
@@ -32,7 +32,7 @@ class Manifest(unittest.TestCase):
 
     def test_identity(self):
         self.assertEqual(self.scalar('name'), 'gitbills')
-        self.assertEqual(self.scalar('version'), '0.7.0')
+        self.assertEqual(self.scalar('version'), '0.8.0')
         self.assertEqual(self.scalar('version'), version.VERSION)
         self.assertEqual(self.scalar('requires_hermes'), '">=0.22.7"')
         self.assertEqual(self.scalar('license'), 'MIT')
@@ -44,7 +44,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(self.block('provides_tools'), ['gitbills_preflight', 'gitbills_policy', 'gitbills_triage',
                                                         'gitbills_standing', 'gitbills_verify_bill', 'gitbills_clear',
                                                         'gitbills_work_feed', 'gitbills_par_scorecard',
-                                                        'gitbills_observatory', 'gitbills_houses'])
+                                                        'gitbills_observatory', 'gitbills_houses',
+                                                        'gitbills_peer_reviews'])
         self.assertEqual(self.block('provides_tools'), list(tools.TOOL_NAMES))
         self.assertEqual(self.block('provides_hooks'), ['pre_tool_call'])
         self.assertEqual(self.block('provides_middleware'), [])
@@ -89,7 +90,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(tools.VERIFY_BILL_SCHEMA['parameters']['required'], ['bill'])
 
     def test_the_package_version_matches(self):
-        self.assertEqual(plugin.__version__, '0.7.0')
+        self.assertEqual(plugin.__version__, '0.8.0')
 
 
 class License(unittest.TestCase):

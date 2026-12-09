@@ -40,7 +40,7 @@ class Wiring(unittest.TestCase):
         setup_fn(parser)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(handler_fn(parser.parse_args(['status'])), 0)
-        self.assertIn('GitBills for Hermes 0.7.0', out.getvalue())
+        self.assertIn('GitBills for Hermes 0.8.0', out.getvalue())
 
     def test_no_subcommand_prints_usage(self):
         code, out, _ = run()
@@ -57,6 +57,10 @@ class Wiring(unittest.TestCase):
                       'python', '--house', 'py-guild'],
                      ['houses', 'list', '--ecosystem', 'python', '--handle', 'py-guild', '--limit', '5'],
                      ['houses', 'verify', 'house.json'],
+                     ['peer-reviews', 'list-requests', '--status', 'open', '--repo', 'o/r', '--requester', 'alice'],
+                     ['peer-reviews', 'list-reviews', '--review-request-id', 'gbrv_0123456789abcdef', '--reviewer',
+                      'bob', '--verdict', 'approve'],
+                     ['peer-reviews', 'verify', 'review.json', '--now-ms', '1765000000000'],
                      ['guard', 'gh pr create --fill', '--cwd', '.']):
             self.assertEqual(parse(*argv).gitbills_command, argv[0])
 
@@ -80,7 +84,7 @@ class Status(unittest.TestCase):
         self.assertIn('uvx --from gitbills==0.7.0 gitbills preflight --base origin/main', out)
         self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing, gitbills_verify_bill, '
                       'gitbills_clear, gitbills_work_feed, gitbills_par_scorecard, gitbills_observatory, '
-                      'gitbills_houses', out)
+                      'gitbills_houses, gitbills_peer_reviews', out)
         self.assertIn('api.github.com and gitbills.com only', out)
         self.assertIn('pre-PR guardrail: on', run('status')[1])
         self.assertIn('pre-PR guardrail: on', run('status', ctx=Ctx(raises=True))[1])

@@ -25,6 +25,7 @@ class Skill(unittest.TestCase):
     def test_frontmatter(self):
         self.assertTrue(self.text.startswith('---\n'))
         self.assertEqual(self.fields['name'], 'gitbills')
+        self.assertEqual(self.fields['version'], '0.8.0')
         description = self.fields['description'].strip('"')
         self.assertLessEqual(len(description), 60)
         self.assertTrue(description.endswith('.'))
@@ -64,6 +65,11 @@ class Skill(unittest.TestCase):
         self.assertIn('never get around a block', low)
         self.assertNotIn('--no-verify', low)
         self.assertNotIn('preflight_guard: false', low)
+
+    def test_it_documents_peer_reviews_and_remote_mcp_discovery(self):
+        for phrase in ('gitbills_peer_reviews', 'gitbills-review-request/1', 'gitbills-review/1',
+                       'https://gitbills.com/mcp', 'https://gitbills.com/.well-known/agent.json'):
+            self.assertIn(phrase, self.body)
 
 
 if __name__ == '__main__':

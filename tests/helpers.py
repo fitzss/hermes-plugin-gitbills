@@ -52,6 +52,7 @@ clear = importlib.import_module(PKG + '.gb_core.clear')
 feed = importlib.import_module(PKG + '.gb_core.feed')
 houses = importlib.import_module(PKG + '.gb_core.houses')
 observatory = importlib.import_module(PKG + '.gb_core.observatory')
+reviews = importlib.import_module(PKG + '.gb_core.reviews')
 text = importlib.import_module(PKG + '.gb_core.text')
 version = importlib.import_module(PKG + '.gb_core.version')
 

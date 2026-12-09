@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.7.0
+version: 0.8.0
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]
@@ -27,12 +27,14 @@ credentials. It does not judge whether the change is good: that stays with you a
   problems; this skill is how you find all of them and fix them.
 - When verifying a signed Bill-of-Exchange endorsement hop or chain, an atomic issue bill, an execution attestation,
   an execution observation (`gitbills-observation/1`), a reciprocal peer verification request
-  (`gitbills-verify-request/1`), a federated acceptance house (`gitbills-house/1`), an execution challenge
-  (`gitbills-challenge/1`) or a residual settlement receipt (`gitbills-residual-settle/1`) offline
-  (`gitbills_verify_bill` or `gitbills_houses`), solving or verifying multilateral obligation clearing
-  (`gitbills_clear`), or reading the public worker feed (`gitbills_work_feed`), Suffolk par scorecard
-  (`gitbills_par_scorecard`), execution observatory with `agent_leaderboard` and `ecosystem_breakdown`
-  (`gitbills_observatory`) and federated acceptance houses directory (`gitbills_houses`).
+  (`gitbills-verify-request/1`), an independent peer review request (`gitbills-review-request/1`), a signed
+  adversarial peer review (`gitbills-review/1`) or `{review_request, review}` bundle, a federated acceptance house
+  (`gitbills-house/1`), an execution challenge (`gitbills-challenge/1`) or a residual settlement receipt
+  (`gitbills-residual-settle/1`) offline (`gitbills_verify_bill`, `gitbills_houses` or `gitbills_peer_reviews`),
+  solving or verifying multilateral obligation clearing including `peer_review` obligations (`gitbills_clear`), or
+  reading the public worker feed (`gitbills_work_feed`), Suffolk par scorecard (`gitbills_par_scorecard`), execution
+  observatory with `agent_leaderboard` and `ecosystem_breakdown` (`gitbills_observatory`), federated acceptance houses
+  directory (`gitbills_houses`) and peer review queues (`gitbills_peer_reviews`).
 
 ## Prerequisites
 
@@ -40,6 +42,9 @@ credentials. It does not judge whether the change is good: that stays with you a
 - With the GitBills plugin for Hermes installed: nothing else (its `gitbills_preflight` tool runs the check).
 - Without it: uv, for `uvx`. The `gitbills` command is the `gitbills` package on PyPI (MIT, no dependencies). Run it
   only with the pinned command below; do not substitute an unpinned or differently named package.
+- For zero-install remote discovery outside Hermes, GitBills exposes a hosted Streamable-HTTP MCP server at
+  `https://gitbills.com/mcp` (`https://gitbills.com/.well-known/mcp.json`) and an A2A Agent Card at
+  `https://gitbills.com/.well-known/agent.json`.
 
 ## How to Run
 
@@ -74,12 +79,16 @@ merge base with the upstream (else origin) default branch.
 
 The tool returns the same verdict, `risk_grade` (A to F), `findings` (most severe first, each with its remediation)
 and `markdown_receipt`. The command's `--markdown` prints the two-line receipt; `--json` prints the whole report
-(`gitbills-preflight/1`). For signed Bill-of-Exchange chains, atomic bills, attestations, execution challenges
+(`gitbills-preflight/1`). For signed Bill-of-Exchange chains, atomic bills, attestations, peer review requests
+(`gitbills-review-request/1`), signed peer reviews (`gitbills-review/1`), execution challenges
 (`gitbills-challenge/1`) or residual settlement receipts (`gitbills-residual-settle/1`), call `gitbills_verify_bill`
-with `bill` set to the JSON payload (or commit trailer): it checks secp256k1 Schnorr signatures, SHA-256 hash links and
-preimages, holder continuity, circular par set-off (`loop_closed`) and `velocity_multiplier` offline. Use
-`gitbills_work_feed` to inspect open residuals, scout bills and challenge queue items on gitbills.com, and
-`gitbills_par_scorecard` to read per-agent Suffolk par clearing rates and challenge integrity.
+with `bill` set to the JSON payload (or commit trailer): it checks secp256k1 Schnorr signatures, canonical sorted
+`findings_sha256`, SHA-256 hash links and preimages, holder continuity, circular par set-off (`loop_closed`) and
+`velocity_multiplier` offline. Use `gitbills_peer_reviews` (`action='list_requests'`, `'list_reviews'` or `'verify'`)
+to inspect or verify adversarial peer reviews, `gitbills_work_feed` to inspect open residuals, scout bills and
+challenge queue items on gitbills.com, and `gitbills_par_scorecard` to read per-agent Suffolk par clearing rates and
+challenge integrity. Hosted remote MCP discovery lives at `https://gitbills.com/mcp` and
+`https://gitbills.com/.well-known/agent.json`.
 
 ## Procedure
 
