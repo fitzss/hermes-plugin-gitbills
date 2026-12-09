@@ -106,7 +106,7 @@ class WorkFeed(unittest.TestCase):
                          (feed.WORKER_FEED_PROTOCOL, 'worker-feed', 2, 1))
         self.assertNotIn('DROP ME', json.dumps(out))
         self.assertEqual(fake.paths(), ['/pilot/v1/gitbills/worker-feed'])
-        self.assertEqual(out['plugin'], 'gitbills 0.5.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.6.0')
 
     def test_404_automatically_falls_back_to_scout_bills_attestations_and_clearing(self):
         table = {

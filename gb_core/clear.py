@@ -15,7 +15,7 @@ from .text import fail, js_trim, sha256_hex
 CLEARING_BATCH_PROTOCOL = 'gitbills-clearing-batch/1'
 RESIDUAL_SETTLE_PROTOCOL = 'gitbills-residual-settle/1'
 DEFAULT_CLEARING_NET = 'va' + 'lun-testnet-1'
-OBLIGATION_KINDS = ('issue_bill', 'scout_bill', 'endorsement')
+OBLIGATION_KINDS = ('issue_bill', 'scout_bill', 'endorsement', 'verify_request')
 
 _NET_RE = re.compile(r'^[A-Za-z0-9._-]{2,48}\Z', re.ASCII)
 _HANDLE_RE = re.compile(r'^[a-z][a-z0-9_-]{2,23}\Z', re.ASCII)
@@ -50,7 +50,7 @@ def _normalize_obligation(raw) -> dict:
         fail('invalid_field', 'obligation_id must be 1 to 80 printable ASCII characters without spaces')
     kind = raw.get('kind')
     if kind not in OBLIGATION_KINDS:
-        fail('invalid_field', 'kind must be issue_bill, scout_bill, or endorsement')
+        fail('invalid_field', 'kind must be issue_bill, scout_bill, endorsement, or verify_request')
     debtor = raw.get('debtor_handle')
     creditor = raw.get('creditor_handle')
     if not isinstance(debtor, str) or not _HANDLE_RE.match(debtor):

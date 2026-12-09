@@ -11,6 +11,7 @@ import sys
 from . import checkout, gitbills_guard, tools
 from .gb_core.bill import format_endorse_verify_terminal
 from .gb_core.feed import DEFAULT_FEED_LIMIT, format_par_scorecard_terminal, format_work_feed_terminal
+from .gb_core.observatory import DEFAULT_OBS_LIMIT, format_observatory_terminal
 from .gb_core.policy import format_policy_terminal, parse_policy
 from .gb_core.preflight import MAX_BODY_CHARS, format_preflight_terminal
 from .gb_core.diff import MAX_DIFF_BYTES
@@ -63,6 +64,11 @@ def setup(parser):
     _formats(p)
     p = subs.add_parser('par-scorecard', help='read Suffolk par clearing rates and challenge integrity (gitbills.com)')
     p.add_argument('gb_handle', nargs='?', metavar='HANDLE', help='optional GitBills handle')
+    _formats(p)
+    p = subs.add_parser('observatory', help='read live sandboxed PR execution observations (gitbills.com)')
+    p.add_argument('--repo', dest='gb_repo', help='optional OWNER/REPO filter')
+    p.add_argument('--verdict', dest='gb_verdict', help='proven, tautological_test or fix_failed')
+    p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_OBS_LIMIT, help='1-50 (default 20)')
     _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
@@ -225,6 +231,14 @@ def _format_verify_bill_terminal(res):
     if proto == 'gitbills-attestation/1':
         return ('GitBills bill verification: valid (%s, %s, %s#%d by @%s)'
                 % (proto, res['attestation_id'], res['repo'], res['pr_number'], res['attester_handle']))
+    if proto == 'gitbills-observation/1':
+        return ('GitBills bill verification: valid (%s, %s, %s, %s#%d by @%s)'
+                % (proto, res['observation_id'], res['verdict'], res.get('repo') or '-', res['pr_number'],
+                   res['observer_handle']))
+    if proto == 'gitbills-verify-request/1':
+        return ('GitBills bill verification: valid (%s, %s, %s#%d, %d units by @%s)'
+                % (proto, res['request_id'], res['repo'], res['pr_number'], res['reward_units'],
+                   res['requester_handle']))
     return 'GitBills bill verification: valid (%s)' % proto
 
 
@@ -267,6 +281,15 @@ def _par_scorecard(args):
     return _show(tools.run('gitbills_par_scorecard', call), args, format_par_scorecard_terminal)
 
 
+def _observatory(args):
+    call = {'limit': args.gb_limit}
+    if args.gb_repo is not None:
+        call['repo'] = args.gb_repo
+    if args.gb_verdict is not None:
+        call['verdict'] = args.gb_verdict
+    return _show(tools.run('gitbills_observatory', call), args, format_observatory_terminal)
+
+
 def _guard(args):
     cwd = gitbills_guard.call_cwd({'workdir': args.gb_cwd} if args.gb_cwd else {}, os.getcwd())
     parsed = gitbills_guard.parse_command(args.gb_command)
@@ -301,9 +324,12 @@ def run(args, ctx):
         return _work_feed(args)
     if cmd == 'par-scorecard':
         return _par_scorecard(args)
+    if cmd == 'observatory':
+        return _observatory(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
          'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
-         'clear FILE|- | work-feed [--viewer H] [--repo R] [--limit N] | par-scorecard [HANDLE] | guard COMMAND')
+         'clear FILE|- | work-feed [--viewer H] [--repo R] [--limit N] | par-scorecard [HANDLE] | '
+         'observatory [--repo R] [--verdict V] [--limit N] | guard COMMAND')
     return 2

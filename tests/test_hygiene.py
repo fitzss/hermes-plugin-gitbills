@@ -46,7 +46,7 @@ class Paths(unittest.TestCase):
                     'gb_core/__init__.py', 'gb_core/scan.py', 'gb_core/slop.py', 'gb_core/policy.py',
                     'gb_core/preflight.py', 'gb_core/remote.py', 'gb_core/diff.py', 'gb_core/text.py',
                     'gb_core/vouch.py', 'gb_core/triage.py', 'gb_core/standing.py', 'gb_core/version.py',
-                    'gb_core/clear.py', 'gb_core/challenge.py', 'gb_core/feed.py'):
+                    'gb_core/clear.py', 'gb_core/challenge.py', 'gb_core/feed.py', 'gb_core/observatory.py'):
             self.assertIn(rel, files)
 
     def test_every_path_is_at_most_38_characters(self):

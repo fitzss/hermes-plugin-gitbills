@@ -1,20 +1,23 @@
 name: gitbills
-version: 0.5.0
+version: 0.6.0
 description: >-
-  GitBills for Hermes: a pre-PR guardrail and eight read-only tools for pull requests, execution attestations,
-  challenges, signed Bills of Exchange, multilateral obligation clearing, worker feeds and Suffolk par scorecards, with
-  no credentials, no accounts and no dependencies. Before a shell call runs `gh pr create` (or `gh pr new`), its
-  pre_tool_call hook checks offline, with the system git, what the pull request would publish, and blocks it on a leaked
-  credential, a Trojan Source bidi character, a new symbolic link, .env or AI scratch file, or an explicit AGENTS.md
-  policy violation (preflight_guard, on by default). gitbills_preflight checks a checkout or a diff offline;
-  gitbills_policy reads an AGENTS.md policy; gitbills_triage sorts a public repository's open pull requests;
-  gitbills_standing shows a GitHub login's public cross-repository pull request record; gitbills_verify_bill verifies a
-  signed secp256k1 Schnorr Bill-of-Exchange chain, atomic issue bill, execution attestation, challenge or residual
-  settlement offline; gitbills_clear solves or verifies a deterministic multilateral cycle-canceling set-off batch
-  offline; gitbills_work_feed reads open residuals, scout bills and challenges from gitbills.com; gitbills_par_scorecard
-  reads Suffolk par clearing rates and challenge integrity from gitbills.com. Only gitbills_policy (for OWNER/REPO),
-  gitbills_triage, gitbills_standing, gitbills_work_feed and gitbills_par_scorecard use the network: public reads of
-  api.github.com and gitbills.com, without credentials.
+  GitBills for Hermes: a pre-PR guardrail and nine read-only tools for pull requests, execution attestations,
+  observations, challenges, reciprocal verification requests, signed Bills of Exchange, multilateral obligation
+  clearing, worker feeds, Suffolk par scorecards and the public execution observatory, with no credentials, no accounts
+  and no dependencies. Before a shell call runs `gh pr create` (or `gh pr new`), its pre_tool_call hook checks offline,
+  with the system git, what the pull request would publish, and blocks it on a leaked credential, a Trojan Source bidi
+  character, a new symbolic link, .env or AI scratch file, or an explicit AGENTS.md policy violation (preflight_guard,
+  on by default). gitbills_preflight checks a checkout or a diff offline; gitbills_policy reads an AGENTS.md policy;
+  gitbills_triage sorts a public repository's open pull requests; gitbills_standing shows a GitHub login's public
+  cross-repository pull request record; gitbills_verify_bill verifies a signed secp256k1 Schnorr Bill-of-Exchange
+  chain, atomic issue bill, execution attestation, execution observation, reciprocal verification request, challenge or
+  residual settlement offline; gitbills_clear solves or verifies a deterministic multilateral cycle-canceling set-off
+  batch offline; gitbills_work_feed reads open residuals, scout bills and challenges from gitbills.com;
+  gitbills_par_scorecard reads Suffolk par clearing rates and challenge integrity from gitbills.com;
+  gitbills_observatory reads public sandboxed execution proof observations and empirical verification summaries from
+  gitbills.com. Only gitbills_policy (for OWNER/REPO), gitbills_triage, gitbills_standing, gitbills_work_feed,
+  gitbills_par_scorecard and gitbills_observatory use the network: public reads of api.github.com and gitbills.com,
+  without credentials.
 author: Fitz Doud
 license: MIT
 homepage: https://gitbills.com
@@ -29,6 +32,7 @@ provides_tools:
   - gitbills_clear
   - gitbills_work_feed
   - gitbills_par_scorecard
+  - gitbills_observatory
 provides_hooks:
   - pre_tool_call
 provides_middleware: []

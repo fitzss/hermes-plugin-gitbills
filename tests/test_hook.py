@@ -12,12 +12,12 @@ from helpers import GITHUB_TOKEN, SHELL_TOOLS, Ctx, guard, plugin, rmtree, tools
 
 
 class Registration(unittest.TestCase):
-    def test_register_adds_eight_tools_one_hook_the_command_and_the_skill(self):
+    def test_register_adds_nine_tools_one_hook_the_command_and_the_skill(self):
         ctx = Ctx()
         plugin.register(ctx)
         self.assertEqual(list(ctx.tools), ['gitbills_preflight', 'gitbills_policy', 'gitbills_triage',
                                            'gitbills_standing', 'gitbills_verify_bill', 'gitbills_clear',
-                                           'gitbills_work_feed', 'gitbills_par_scorecard'])
+                                           'gitbills_work_feed', 'gitbills_par_scorecard', 'gitbills_observatory'])
         self.assertEqual(list(ctx.hooks), ['pre_tool_call'])
         self.assertEqual(len(ctx.hooks['pre_tool_call']), 1)
         self.assertEqual(list(ctx.cli), ['gitbills'])
@@ -42,14 +42,14 @@ class Registration(unittest.TestCase):
             register_skill = None
         ctx = Old()
         plugin.register(ctx)
-        self.assertEqual(len(ctx.tools), 8)
+        self.assertEqual(len(ctx.tools), 9)
 
         class Refusing(Ctx):
             def register_skill(self, *args, **kwargs):
                 raise ValueError('a skill of that name is registered')
         ctx = Refusing()
         plugin.register(ctx)
-        self.assertEqual(len(ctx.tools), 8)
+        self.assertEqual(len(ctx.tools), 9)
 
     def test_tools_have_no_check_fn_and_need_no_environment(self):
         calls = []
@@ -58,7 +58,7 @@ class Registration(unittest.TestCase):
             def register_tool(self, name, toolset, schema, handler, **kwargs):
                 calls.append((name, toolset, kwargs))
         plugin.register(Recording())
-        self.assertEqual([c[1] for c in calls], ['gitbills'] * 8)
+        self.assertEqual([c[1] for c in calls], ['gitbills'] * 9)
         for name, _, kwargs in calls:
             self.assertNotIn('check_fn', kwargs, name)
             self.assertNotIn('requires_env', kwargs, name)
@@ -291,7 +291,7 @@ class ToolsNeverReachTheShell(unittest.TestCase):
         import ast
         for rel in ('tools.py', 'cli.py', '__init__.py', 'gb_core/remote.py', 'gb_core/triage.py',
                     'gb_core/standing.py', 'gb_core/preflight.py', 'gb_core/schnorr.py', 'gb_core/bill.py',
-                    'checkout.py'):
+                    'gb_core/observatory.py', 'checkout.py'):
             with open(os.path.join(os.path.dirname(tools.__file__), *rel.split('/')), encoding='utf-8') as f:
                 tree = ast.parse(f.read())
             names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
