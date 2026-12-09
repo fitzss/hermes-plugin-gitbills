@@ -12,7 +12,8 @@ Vendored from fitzss/gitbills python/gitbills 0.7.0 (commit 84bb10a, MIT):
 Written for the plugin:
   version                  this plugin's version and the pinned `uvx --from gitbills==0.7.0` command;
   remote                   public GitHub reads (api.github.com only, no credentials, no redirects, bounded);
-  triage, standing         gitbills-triage/1 and gitbills-github-standing/1 from GitHub's public data.
+  triage, standing         gitbills-triage/1 and gitbills-github-standing/1 from GitHub's public data;
+  observatory, houses      offline verifiers and public gitbills.com clients for observations and federated houses.
 """
 from .version import CLI_VERSION, ENGINE_SOURCE, PREFLIGHT_COMMAND, UVX_COMMAND, VERSION
 

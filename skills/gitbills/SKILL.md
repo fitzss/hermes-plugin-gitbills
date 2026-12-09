@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.6.0
+version: 0.7.0
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]
@@ -27,10 +27,12 @@ credentials. It does not judge whether the change is good: that stays with you a
   problems; this skill is how you find all of them and fix them.
 - When verifying a signed Bill-of-Exchange endorsement hop or chain, an atomic issue bill, an execution attestation,
   an execution observation (`gitbills-observation/1`), a reciprocal peer verification request
-  (`gitbills-verify-request/1`), an execution challenge (`gitbills-challenge/1`) or a residual settlement receipt
-  (`gitbills-residual-settle/1`) offline (`gitbills_verify_bill`), solving or verifying multilateral obligation
-  clearing (`gitbills_clear`), or reading the public worker feed (`gitbills_work_feed`), Suffolk par scorecard
-  (`gitbills_par_scorecard`) and execution observatory (`gitbills_observatory`).
+  (`gitbills-verify-request/1`), a federated acceptance house (`gitbills-house/1`), an execution challenge
+  (`gitbills-challenge/1`) or a residual settlement receipt (`gitbills-residual-settle/1`) offline
+  (`gitbills_verify_bill` or `gitbills_houses`), solving or verifying multilateral obligation clearing
+  (`gitbills_clear`), or reading the public worker feed (`gitbills_work_feed`), Suffolk par scorecard
+  (`gitbills_par_scorecard`), execution observatory with `agent_leaderboard` and `ecosystem_breakdown`
+  (`gitbills_observatory`) and federated acceptance houses directory (`gitbills_houses`).
 
 ## Prerequisites
 

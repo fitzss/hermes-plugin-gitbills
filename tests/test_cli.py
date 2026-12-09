@@ -40,7 +40,7 @@ class Wiring(unittest.TestCase):
         setup_fn(parser)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(handler_fn(parser.parse_args(['status'])), 0)
-        self.assertIn('GitBills for Hermes 0.6.0', out.getvalue())
+        self.assertIn('GitBills for Hermes 0.7.0', out.getvalue())
 
     def test_no_subcommand_prints_usage(self):
         code, out, _ = run()
@@ -52,7 +52,11 @@ class Wiring(unittest.TestCase):
                      ['triage', 'o/r', '--limit', '3', '--no-policy'], ['standing', 'octocat', '--markdown'],
                      ['verify-bill', 'bill.json', '--now-ms', '1765000000000'], ['clear', 'obs.json'],
                      ['work-feed', '--viewer', 'alice', '--repo', 'o/r', '--limit', '5'],
-                     ['par-scorecard', 'alice', '--json'], ['observatory', '--repo', 'o/r', '--verdict', 'proven'],
+                     ['par-scorecard', 'alice', '--json'],
+                     ['observatory', '--repo', 'o/r', '--verdict', 'proven', '--agent', 'claude', '--ecosystem',
+                      'python', '--house', 'py-guild'],
+                     ['houses', 'list', '--ecosystem', 'python', '--handle', 'py-guild', '--limit', '5'],
+                     ['houses', 'verify', 'house.json'],
                      ['guard', 'gh pr create --fill', '--cwd', '.']):
             self.assertEqual(parse(*argv).gitbills_command, argv[0])
 
@@ -75,7 +79,8 @@ class Status(unittest.TestCase):
         self.assertIn('plugins.entries.gitbills.settings.preflight_guard', out)
         self.assertIn('uvx --from gitbills==0.7.0 gitbills preflight --base origin/main', out)
         self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing, gitbills_verify_bill, '
-                      'gitbills_clear, gitbills_work_feed, gitbills_par_scorecard, gitbills_observatory', out)
+                      'gitbills_clear, gitbills_work_feed, gitbills_par_scorecard, gitbills_observatory, '
+                      'gitbills_houses', out)
         self.assertIn('api.github.com and gitbills.com only', out)
         self.assertIn('pre-PR guardrail: on', run('status')[1])
         self.assertIn('pre-PR guardrail: on', run('status', ctx=Ctx(raises=True))[1])

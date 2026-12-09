@@ -23,7 +23,7 @@ class DiffMode(unittest.TestCase):
         lines = out['markdown_receipt'].split('\n')
         self.assertEqual(len(lines), 2)
         self.assertTrue(lines[0].startswith('**GitBills preflight:** `ready`, grade `A`'))
-        self.assertIn('Checked offline with the GitBills plugin 0.6.0 for Hermes Agent', lines[1])
+        self.assertIn('Checked offline with the GitBills plugin 0.7.0 for Hermes Agent', lines[1])
         self.assertIn('nothing sent', lines[1])
         self.assertEqual(out['protocol'], 'gitbills-preflight/1')
         self.assertEqual(out['rules_checked'], 14)
@@ -106,7 +106,7 @@ class DiffMode(unittest.TestCase):
         handler = tools.make_handlers()['gitbills_preflight']
         out = json.loads(handler({'diff': CLEAN}, task_id='x', session_id='y'))
         self.assertEqual(out['verdict'], 'ready')
-        self.assertEqual(out['plugin'], 'gitbills 0.6.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.7.0')
 
 
 @unittest.skipUnless(GIT, 'needs git on PATH')

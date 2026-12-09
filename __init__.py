@@ -1,4 +1,4 @@
-"""GitBills for Hermes Agent: a pre-PR guardrail and nine read-only tools, with no credentials, no accounts and no
+"""GitBills for Hermes Agent: a pre-PR guardrail and ten read-only tools, with no credentials, no accounts and no
 dependencies beyond the Python standard library.
 
 register(ctx) adds:
@@ -8,12 +8,12 @@ register(ctx) adds:
     policy (setting `preflight_guard`, on by default). Every other call is left alone without a subprocess or a file
     read. The hook never raises and never asks for approval: whatever goes wrong lets the call go ahead;
   - the tools gitbills_preflight, gitbills_verify_bill and gitbills_clear (offline), gitbills_policy (offline, or one
-    public GitHub read), gitbills_triage and gitbills_standing (public GitHub reads, no credentials), and
-    gitbills_work_feed, gitbills_par_scorecard and gitbills_observatory (public gitbills.com reads, no credentials):
-    tools.py;
+    public GitHub read), gitbills_triage and gitbills_standing (public GitHub reads, no credentials),
+    gitbills_work_feed, gitbills_par_scorecard and gitbills_observatory (public gitbills.com reads, no credentials),
+    and gitbills_houses (public gitbills.com directory list or offline gitbills-house/1 verification): tools.py;
   - the skill gitbills:gitbills (skills/gitbills/SKILL.md), where this Hermes can register plugin skills;
   - the command `hermes gitbills preflight|policy|triage|standing|verify-bill|clear|work-feed|par-scorecard|`
-    `observatory|guard` and `status` (cli.py), read-only like the tools.
+    `observatory|houses|guard` and `status` (cli.py), read-only like the tools.
 """
 import logging
 import os

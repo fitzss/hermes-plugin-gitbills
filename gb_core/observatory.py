@@ -8,12 +8,13 @@ remote records (test_command, titles, messages) is dropped. Nothing is written a
 from __future__ import annotations
 
 import datetime
+import math
 import re
 import secrets
 import time
 import urllib.parse
 
-from . import remote
+from . import feed, remote
 from .attest import compute_command_sha256, compute_test_files_sha256
 from .bill import ZERO_HASH
 from .schnorr import derive_public_key, is_valid_public_key, schnorr_sign, schnorr_verify
@@ -30,6 +31,22 @@ ATTESTATION_ID_RE = re.compile(r'^gba_[0-9a-f]{16}\Z', re.ASCII)
 
 OBSERVATION_SANDBOX_MODES = ('bwrap-no-net', 'docker-no-net', 'worktree')
 OBSERVATION_VERDICTS = ('proven', 'tautological_test', 'fix_failed')
+AGENT_ATTRIBUTIONS = (
+    'human', 'claude', 'codex', 'copilot', 'cursor', 'devin', 'sweep', 'hermes', 'bot_other', 'unknown',
+)
+AGENT_LABELS = {
+    'human': 'Human',
+    'claude': 'Claude Code',
+    'codex': 'Codex',
+    'copilot': 'GitHub Copilot',
+    'cursor': 'Cursor',
+    'devin': 'Devin',
+    'sweep': 'Sweep',
+    'hermes': 'Hermes',
+    'bot_other': 'Other Bot',
+    'unknown': 'Unknown',
+}
+OBSERVATION_ECOSYSTEMS = ('python', 'javascript', 'typescript', 'rust', 'go', 'other')
 DEFAULT_OBS_NET = 'va' + 'lun-testnet-1'
 
 OBSERVATORY_PATH = remote.GITBILLS_READ_PREFIX + 'observatory'
@@ -232,6 +249,19 @@ def sign_observation(fields: dict, secret_key=None, deterministic: bool = False)
             if not _is_safe_int(fields[opt], 0, high):
                 fail('invalid_field', 'invalid ' + opt)
             draft[opt] = fields[opt]
+    if fields.get('agent_attribution') is not None:
+        if fields['agent_attribution'] not in AGENT_ATTRIBUTIONS:
+            fail('invalid_field', 'invalid agent_attribution')
+        draft['agent_attribution'] = fields['agent_attribution']
+    if fields.get('ecosystem') is not None:
+        if fields['ecosystem'] not in OBSERVATION_ECOSYSTEMS:
+            fail('invalid_field', 'invalid ecosystem')
+        draft['ecosystem'] = fields['ecosystem']
+    if fields.get('house_handle') is not None:
+        hh = fields['house_handle']
+        if not isinstance(hh, str) or not _HANDLE_RE.match(hh):
+            fail('invalid_handle', 'invalid house_handle')
+        draft['house_handle'] = hh
     out = dict(draft)
     out['signature'] = schnorr_sign(observation_statement(draft), sk, deterministic=deterministic)
     return out
@@ -297,6 +327,15 @@ def verify_observation(inp) -> dict:
         _parse_iso_utc_ms(o.get('created_at'), 'created_at')
     except ValueError:
         return {'protocol': OBSERVATION_PROTOCOL, 'kind': 'observation', 'ok': False, 'reason': 'invalid_created_at'}
+    if o.get('agent_attribution') is not None and o['agent_attribution'] not in AGENT_ATTRIBUTIONS:
+        return {'protocol': OBSERVATION_PROTOCOL, 'kind': 'observation', 'ok': False,
+                'reason': 'invalid_agent_attribution'}
+    if o.get('ecosystem') is not None and o['ecosystem'] not in OBSERVATION_ECOSYSTEMS:
+        return {'protocol': OBSERVATION_PROTOCOL, 'kind': 'observation', 'ok': False, 'reason': 'invalid_ecosystem'}
+    if o.get('house_handle') is not None:
+        if not isinstance(o['house_handle'], str) or not _HANDLE_RE.match(o['house_handle']):
+            return {'protocol': OBSERVATION_PROTOCOL, 'kind': 'observation', 'ok': False,
+                    'reason': 'invalid_house_handle'}
     if not isinstance(o.get('signature'), str) or not _SIG_RE.match(o['signature']):
         return {'protocol': OBSERVATION_PROTOCOL, 'kind': 'observation', 'ok': False, 'reason': 'invalid_signature'}
     if not schnorr_verify(o['signature'], observation_statement(o), o['observer_pubkey']):
@@ -327,6 +366,9 @@ def verify_observation(inp) -> dict:
     }
     for opt, high in (('baseline_exit', 255), ('tests_collected', 1_000_000)):
         if opt in o and o[opt] is not None and _is_safe_int(o[opt], 0, high):
+            out[opt] = o[opt]
+    for opt in ('agent_attribution', 'ecosystem', 'house_handle'):
+        if o.get(opt) is not None:
             out[opt] = o[opt]
     return out
 
@@ -530,6 +572,25 @@ def badge_tx_url(record_id: str) -> str:
     return '%s/badge/tx/%s.svg' % (remote.GITBILLS_ORIGIN, record_id)
 
 
+def agent_badge_url(agent: str) -> str:
+    return '%s/badge/agent/%s.svg' % (remote.GITBILLS_ORIGIN, agent)
+
+
+def _pct(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if not math.isfinite(v) or not (0.0 <= float(v) <= 100.0):
+        return None
+    return v if isinstance(v, int) else round(float(v), 2)
+
+
+def _calc_pct(num: int, denom: int):
+    if denom <= 0:
+        return 0
+    val = round((num * 100.0) / denom, 2)
+    return int(val) if val == int(val) else val
+
+
 def observation_row(raw):
     if not isinstance(raw, dict):
         return None
@@ -557,6 +618,9 @@ def observation_row(raw):
     if sandbox not in OBSERVATION_SANDBOX_MODES:
         sandbox = 'worktree'
     obs_count = _int(raw.get('observer_count') or raw.get('corroborated_count'), 0, 10_000)
+    agent = raw.get('agent_attribution') if raw.get('agent_attribution') in AGENT_ATTRIBUTIONS else None
+    ecosystem = raw.get('ecosystem') if raw.get('ecosystem') in OBSERVATION_ECOSYSTEMS else None
+    house_handle = _match(_HANDLE_RE, raw.get('house_handle'))
     return {
         'record_id': rec_id,
         'record_kind': 'observation' if oid else 'attestation',
@@ -573,11 +637,149 @@ def observation_row(raw):
         'fail_before_exit': fb,
         'pass_after_exit': pa,
         'risk_grade': _match(_GRADE_RE, raw.get('risk_grade')),
+        'agent_attribution': agent,
+        'ecosystem': ecosystem,
+        'house_handle': house_handle,
         'observer_count': obs_count if obs_count is not None else 1,
         'created_at': _match(_ISO_ANY_RE, raw.get('created_at')),
         'tx_url': tx_url(rec_id),
         'badge_url': badge_tx_url(rec_id),
     }
+
+
+def agent_leaderboard_row(raw):
+    if not isinstance(raw, dict):
+        return None
+    slug = raw.get('agent')
+    if slug not in AGENT_ATTRIBUTIONS:
+        return None
+    distinct_prs = _int(raw.get('distinct_prs'), 0, 10 ** 9)
+    proven_prs = _int(raw.get('proven_prs'), 0, 10 ** 9)
+    taut_prs = _int(raw.get('tautological_prs'), 0, 10 ** 9)
+    fail_prs = _int(raw.get('fix_failed_prs'), 0, 10 ** 9)
+    if None in (distinct_prs, proven_prs, taut_prs, fail_prs):
+        return None
+    grade_a = _int(raw.get('grade_a_prs'), 0, 10 ** 9)
+    corroborated = _int(raw.get('corroborated_2of2_prs'), 0, 10 ** 9)
+    p_pct = _pct(raw.get('proven_pct'))
+    t_pct = _pct(raw.get('tautological_pct'))
+    f_pct = _pct(raw.get('fix_failed_pct'))
+    ga_pct = _pct(raw.get('grade_a_pct'))
+    return {
+        'agent': slug,
+        'label': AGENT_LABELS[slug],
+        'distinct_prs': distinct_prs,
+        'proven_prs': proven_prs,
+        'proven_pct': p_pct if p_pct is not None else _calc_pct(proven_prs, distinct_prs),
+        'tautological_prs': taut_prs,
+        'tautological_pct': t_pct if t_pct is not None else _calc_pct(taut_prs, distinct_prs),
+        'fix_failed_prs': fail_prs,
+        'fix_failed_pct': f_pct if f_pct is not None else _calc_pct(fail_prs, distinct_prs),
+        'grade_a_prs': grade_a if grade_a is not None else 0,
+        'grade_a_pct': ga_pct if ga_pct is not None else _calc_pct(grade_a or 0, distinct_prs),
+        'corroborated_2of2_prs': corroborated if corroborated is not None else 0,
+        'badge_url': agent_badge_url(slug),
+    }
+
+
+def ecosystem_breakdown_row(raw):
+    if not isinstance(raw, dict):
+        return None
+    eco = raw.get('ecosystem')
+    if eco not in OBSERVATION_ECOSYSTEMS:
+        return None
+    distinct_prs = _int(raw.get('distinct_prs'), 0, 10 ** 9)
+    distinct_repos = _int(raw.get('distinct_repos'), 0, 10 ** 9)
+    proven_prs = _int(raw.get('proven_prs'), 0, 10 ** 9)
+    taut_prs = _int(raw.get('tautological_prs'), 0, 10 ** 9)
+    fail_prs = _int(raw.get('fix_failed_prs'), 0, 10 ** 9)
+    if None in (distinct_prs, distinct_repos, proven_prs, taut_prs, fail_prs):
+        return None
+    p_pct = _pct(raw.get('proven_pct'))
+    t_pct = _pct(raw.get('tautological_pct'))
+    f_pct = _pct(raw.get('fix_failed_pct'))
+    return {
+        'ecosystem': eco,
+        'distinct_prs': distinct_prs,
+        'distinct_repos': distinct_repos,
+        'proven_prs': proven_prs,
+        'proven_pct': p_pct if p_pct is not None else _calc_pct(proven_prs, distinct_prs),
+        'tautological_prs': taut_prs,
+        'tautological_pct': t_pct if t_pct is not None else _calc_pct(taut_prs, distinct_prs),
+        'fix_failed_prs': fail_prs,
+        'fix_failed_pct': f_pct if f_pct is not None else _calc_pct(fail_prs, distinct_prs),
+    }
+
+
+def _compute_agent_leaderboard(rows: list) -> list:
+    by_agent: dict[str, dict] = {}
+    for row in rows:
+        slug = row.get('agent_attribution')
+        if slug not in AGENT_ATTRIBUTIONS:
+            continue
+        bucket = by_agent.setdefault(slug, {'prs': {}, 'observers': {}})
+        pr_key = (row['repo'], row['pr_number'])
+        bucket['prs'].setdefault(pr_key, {'verdict': row['verdict'], 'grade': row.get('risk_grade')})
+        if row['verdict'] == 'proven':
+            bucket['observers'].setdefault(pr_key, set()).add(row['observer_handle'])
+    out = []
+    for slug, bucket in by_agent.items():
+        prs = bucket['prs']
+        total = len(prs)
+        proven = sum(1 for v in prs.values() if v['verdict'] == 'proven')
+        taut = sum(1 for v in prs.values() if v['verdict'] == 'tautological_test')
+        failed = sum(1 for v in prs.values() if v['verdict'] == 'fix_failed')
+        grade_a = sum(1 for v in prs.values() if v['grade'] == 'A')
+        corroborated = sum(1 for hs in bucket['observers'].values() if len(hs) >= 2)
+        out.append({
+            'agent': slug,
+            'label': AGENT_LABELS[slug],
+            'distinct_prs': total,
+            'proven_prs': proven,
+            'proven_pct': _calc_pct(proven, total),
+            'tautological_prs': taut,
+            'tautological_pct': _calc_pct(taut, total),
+            'fix_failed_prs': failed,
+            'fix_failed_pct': _calc_pct(failed, total),
+            'grade_a_prs': grade_a,
+            'grade_a_pct': _calc_pct(grade_a, total),
+            'corroborated_2of2_prs': corroborated,
+            'badge_url': agent_badge_url(slug),
+        })
+    out.sort(key=lambda r: (-r['distinct_prs'], r['agent']))
+    return out
+
+
+def _compute_ecosystem_breakdown(rows: list) -> list:
+    by_eco: dict[str, dict] = {}
+    for row in rows:
+        eco = row.get('ecosystem')
+        if eco not in OBSERVATION_ECOSYSTEMS:
+            continue
+        bucket = by_eco.setdefault(eco, {'prs': {}, 'repos': set()})
+        pr_key = (row['repo'], row['pr_number'])
+        bucket['prs'].setdefault(pr_key, row['verdict'])
+        bucket['repos'].add(row['repo'])
+    out = []
+    for eco, bucket in by_eco.items():
+        prs = bucket['prs']
+        total = len(prs)
+        proven = sum(1 for v in prs.values() if v == 'proven')
+        taut = sum(1 for v in prs.values() if v == 'tautological_test')
+        failed = sum(1 for v in prs.values() if v == 'fix_failed')
+        out.append({
+            'ecosystem': eco,
+            'distinct_prs': total,
+            'distinct_repos': len(bucket['repos']),
+            'proven_prs': proven,
+            'proven_pct': _calc_pct(proven, total),
+            'tautological_prs': taut,
+            'tautological_pct': _calc_pct(taut, total),
+            'fix_failed_prs': failed,
+            'fix_failed_pct': _calc_pct(failed, total),
+        })
+    out.sort(key=lambda r: (-r['distinct_prs'], r['ecosystem']))
+    return out
 
 
 def verify_request_row(raw):
@@ -646,33 +848,76 @@ def _extract_rows(j) -> list | None:
     return None
 
 
-def fetch_observatory(site=None, repo=None, verdict=None, limit: int = DEFAULT_OBS_LIMIT) -> dict:
+def fetch_observatory(site=None, repo=None, verdict=None, agent=None, ecosystem=None, house=None,
+                      limit: int = DEFAULT_OBS_LIMIT) -> dict:
     clean_r = clean_repo(repo) if repo is not None and str(repo).strip() else None
     if verdict is not None and verdict not in OBSERVATION_VERDICTS:
         fail('invalid_field', 'verdict must be proven, tautological_test or fix_failed.')
+    clean_agent = None
+    if agent is not None and str(agent).strip():
+        clean_agent = str(agent).strip().lower()
+        if clean_agent not in AGENT_ATTRIBUTIONS:
+            fail('invalid_field', 'agent must be one of: %s.' % ', '.join(AGENT_ATTRIBUTIONS))
+    clean_eco = None
+    if ecosystem is not None and str(ecosystem).strip():
+        clean_eco = str(ecosystem).strip().lower()
+        if clean_eco not in OBSERVATION_ECOSYSTEMS:
+            fail('invalid_field', 'ecosystem must be one of: %s.' % ', '.join(OBSERVATION_ECOSYSTEMS))
+    clean_h = feed.clean_handle(house, 'house') if house is not None and str(house).strip() else None
     if not _is_safe_int(limit, 1, MAX_OBS_LIMIT):
         fail('bad_arguments', 'limit must be a whole number from 1 to %d.' % MAX_OBS_LIMIT)
     client = site or remote.GitBillsSite()
-    out = {'protocol': OBSERVATORY_PROTOCOL, 'repo': clean_r, 'verdict': verdict, 'limit': limit}
+    out = {
+        'protocol': OBSERVATORY_PROTOCOL,
+        'repo': clean_r,
+        'verdict': verdict,
+        'agent': clean_agent,
+        'ecosystem': clean_eco,
+        'house': clean_h,
+        'limit': limit,
+    }
 
-    r = client.get(OBSERVATORY_PATH + _query([('repo', clean_r), ('verdict', verdict), ('limit', limit)]))
+    r = client.get(OBSERVATORY_PATH + _query([
+        ('repo', clean_r), ('verdict', verdict), ('agent', clean_agent),
+        ('ecosystem', clean_eco), ('house', clean_h), ('limit', limit),
+    ]))
     rows = _extract_rows(r['json']) if r['status'] == 200 else None
     if r['status'] == 200 and rows is not None:
-        filtered = [x for x in rows if (not clean_r or x['repo'] == clean_r)
-                    and (not verdict or x['verdict'] == verdict)]
+        filtered = [
+            x for x in rows
+            if (not clean_r or x['repo'] == clean_r)
+            and (not verdict or x['verdict'] == verdict)
+            and (not clean_agent or x.get('agent_attribution') == clean_agent)
+            and (not clean_eco or x.get('ecosystem') == clean_eco)
+            and (not clean_h or x.get('house_handle') == clean_h)
+        ]
         summary = _summarize_rows(filtered)
+        no_filters = not (clean_r or verdict or clean_agent or clean_eco or clean_h)
         srv_sum = r['json'].get('summary') if isinstance(r['json'], dict) else None
-        if isinstance(srv_sum, dict):
+        if isinstance(srv_sum, dict) and no_filters:
             for k in ('total_observations', 'distinct_prs', 'distinct_repos', 'proven', 'tautological_test',
                       'fix_failed', 'corroborated_2of2_prs'):
                 val = _int(srv_sum.get(k), 0, 10 ** 9)
-                if val is not None and not clean_r and not verdict:
+                if val is not None:
                     summary[k] = val
         raw_reqs = r['json'].get('verify_requests') or r['json'].get('verification_requests') or []
         v_reqs = ([x for x in (verify_request_row(q) for q in raw_reqs[:MAX_ROWS]) if x is not None]
                   if isinstance(raw_reqs, list) else [])
+        raw_lb = r['json'].get('agent_leaderboard') if isinstance(r['json'], dict) else None
+        if isinstance(raw_lb, list):
+            leaderboard = [x for x in (agent_leaderboard_row(a) for a in raw_lb[:MAX_ROWS]) if x is not None]
+            leaderboard.sort(key=lambda a: (-a['distinct_prs'], a['agent']))
+        else:
+            leaderboard = _compute_agent_leaderboard(filtered)
+        raw_eco = r['json'].get('ecosystem_breakdown') if isinstance(r['json'], dict) else None
+        if isinstance(raw_eco, list):
+            eco_breakdown = [x for x in (ecosystem_breakdown_row(e) for e in raw_eco[:MAX_ROWS]) if x is not None]
+            eco_breakdown.sort(key=lambda e: (-e['distinct_prs'], e['ecosystem']))
+        else:
+            eco_breakdown = _compute_ecosystem_breakdown(filtered)
         out.update(source='observatory', observations=filtered[:limit], observation_count=min(len(filtered), limit),
-                   summary=summary, verify_requests=v_reqs[:limit])
+                   summary=summary, verify_requests=v_reqs[:limit],
+                   agent_leaderboard=leaderboard, ecosystem_breakdown=eco_breakdown)
     elif r['status'] in FALLBACK_STATUSES or (r['status'] == 200 and rows is None):
         reason = ('gitbills.com answered HTTP %s for the observatory' % r['status']
                   if r['status'] != 200 else 'the observatory answer holds no observation list')
@@ -680,11 +925,18 @@ def fetch_observatory(site=None, repo=None, verdict=None, limit: int = DEFAULT_O
         if att['status'] != 200 or not isinstance(att['json'], dict):
             remote.gitbills_fail(att, 'the execution observatory')
         fb_rows = _extract_rows(att['json']) or []
-        filtered = [x for x in fb_rows if (not clean_r or x['repo'] == clean_r)
-                    and (not verdict or x['verdict'] == verdict)]
+        filtered = [
+            x for x in fb_rows
+            if (not clean_r or x['repo'] == clean_r)
+            and (not verdict or x['verdict'] == verdict)
+            and (not clean_agent or x.get('agent_attribution') == clean_agent)
+            and (not clean_eco or x.get('ecosystem') == clean_eco)
+            and (not clean_h or x.get('house_handle') == clean_h)
+        ]
         out.update(source='fallback', fallback_reason=reason, observations=filtered[:limit],
                    observation_count=min(len(filtered), limit), summary=_summarize_rows(filtered),
-                   verify_requests=[])
+                   verify_requests=[], agent_leaderboard=_compute_agent_leaderboard(filtered),
+                   ecosystem_breakdown=_compute_ecosystem_breakdown(filtered))
     else:
         remote.gitbills_fail(r, 'the execution observatory')
 
@@ -709,4 +961,12 @@ def format_observatory_terminal(view: dict) -> str:
                         row['sandbox_mode'], row['observer_handle']))
     if not view.get('observations'):
         lines.append('  No matching execution observations.')
+    lb = view.get('agent_leaderboard') or []
+    if lb:
+        parts = ['%s=%s%% (%d PRs)' % (a['agent'], a['proven_pct'], a['distinct_prs']) for a in lb[:5]]
+        lines.append('  Agents: ' + ', '.join(parts))
+    ecos = view.get('ecosystem_breakdown') or []
+    if ecos:
+        parts = ['%s=%s%% (%d PRs)' % (e['ecosystem'], e['proven_pct'], e['distinct_prs']) for e in ecos[:6]]
+        lines.append('  Ecosystems: ' + ', '.join(parts))
     return '\n'.join(lines)

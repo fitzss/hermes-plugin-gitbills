@@ -11,6 +11,7 @@ import sys
 from . import checkout, gitbills_guard, tools
 from .gb_core.bill import format_endorse_verify_terminal
 from .gb_core.feed import DEFAULT_FEED_LIMIT, format_par_scorecard_terminal, format_work_feed_terminal
+from .gb_core.houses import DEFAULT_HOUSES_LIMIT, format_houses_terminal
 from .gb_core.observatory import DEFAULT_OBS_LIMIT, format_observatory_terminal
 from .gb_core.policy import format_policy_terminal, parse_policy
 from .gb_core.preflight import MAX_BODY_CHARS, format_preflight_terminal
@@ -68,7 +69,17 @@ def setup(parser):
     p = subs.add_parser('observatory', help='read live sandboxed PR execution observations (gitbills.com)')
     p.add_argument('--repo', dest='gb_repo', help='optional OWNER/REPO filter')
     p.add_argument('--verdict', dest='gb_verdict', help='proven, tautological_test or fix_failed')
+    p.add_argument('--agent', dest='gb_agent', help='optional agent attribution slug')
+    p.add_argument('--ecosystem', dest='gb_ecosystem', help='python, javascript, typescript, rust, go or other')
+    p.add_argument('--house', dest='gb_house', help='optional house handle filter')
     p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_OBS_LIMIT, help='1-50 (default 20)')
+    _formats(p)
+    p = subs.add_parser('houses', help='list federated acceptance houses or verify a house record offline')
+    p.add_argument('gb_action', nargs='?', choices=('list', 'verify'), default='list', help='list (default) or verify')
+    p.add_argument('gb_house_file', nargs='?', metavar='FILE|-', help='signed house JSON file or - (verify)')
+    p.add_argument('--ecosystem', dest='gb_ecosystem', help='python, javascript, typescript, rust, go or other')
+    p.add_argument('--handle', dest='gb_handle', help='optional house handle filter')
+    p.add_argument('--limit', dest='gb_limit', type=int, default=DEFAULT_HOUSES_LIMIT, help='1-50 (default 20)')
     _formats(p)
     p = subs.add_parser('guard', help='what the pre-PR guardrail would do with a shell command (read-only)')
     p.add_argument('--cwd', dest='gb_cwd', help='the folder the command would run in (default: this folder)')
@@ -239,6 +250,9 @@ def _format_verify_bill_terminal(res):
         return ('GitBills bill verification: valid (%s, %s, %s#%d, %d units by @%s)'
                 % (proto, res['request_id'], res['repo'], res['pr_number'], res['reward_units'],
                    res['requester_handle']))
+    if proto == 'gitbills-house/1':
+        return ('GitBills bill verification: valid (%s, %s, @%s, quorum=%d)'
+                % (proto, res['house_id'], res['house_handle'], res['min_quorum']))
     return 'GitBills bill verification: valid (%s)' % proto
 
 
@@ -287,7 +301,35 @@ def _observatory(args):
         call['repo'] = args.gb_repo
     if args.gb_verdict is not None:
         call['verdict'] = args.gb_verdict
+    if args.gb_agent is not None:
+        call['agent'] = args.gb_agent
+    if args.gb_ecosystem is not None:
+        call['ecosystem'] = args.gb_ecosystem
+    if args.gb_house is not None:
+        call['house'] = args.gb_house
     return _show(tools.run('gitbills_observatory', call), args, format_observatory_terminal)
+
+
+def _houses(args):
+    action = getattr(args, 'gb_action', 'list') or 'list'
+    if action == 'verify':
+        if not args.gb_house_file:
+            _err('gitbills: houses verify requires FILE or - for standard input')
+            return 2
+        raw = _read(args.gb_house_file, tools.MAX_TEXT_ARG, 'house file')
+        if raw is None:
+            return 2
+        result = tools.run('gitbills_houses', {'action': 'verify', 'house': raw})
+        code = _show(result, args, format_houses_terminal)
+        if code == 0 and result.get('ok') is False:
+            return 1
+        return code
+    call = {'action': 'list', 'limit': args.gb_limit}
+    if args.gb_ecosystem is not None:
+        call['ecosystem'] = args.gb_ecosystem
+    if args.gb_handle is not None:
+        call['handle'] = args.gb_handle
+    return _show(tools.run('gitbills_houses', call), args, format_houses_terminal)
 
 
 def _guard(args):
@@ -326,10 +368,13 @@ def run(args, ctx):
         return _par_scorecard(args)
     if cmd == 'observatory':
         return _observatory(args)
+    if cmd == 'houses':
+        return _houses(args)
     if cmd == 'guard':
         return _guard(args)
     _out('usage: hermes gitbills status | preflight [--base REF] [--title T] [--body B] [--json|--markdown] | '
          'policy [PATH|OWNER/REPO] | triage OWNER/REPO [--limit N] | standing LOGIN | verify-bill FILE|- | '
          'clear FILE|- | work-feed [--viewer H] [--repo R] [--limit N] | par-scorecard [HANDLE] | '
-         'observatory [--repo R] [--verdict V] [--limit N] | guard COMMAND')
+         'observatory [--repo R] [--verdict V] [--agent A] [--ecosystem E] [--house H] [--limit N] | '
+         'houses [list [--ecosystem E] [--handle H] [--limit N] | verify FILE|-] | guard COMMAND')
     return 2

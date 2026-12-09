@@ -87,7 +87,7 @@ class ValidChains(unittest.TestCase):
         self.assertEqual(out['distinct_holders_velocity'], 3)
         self.assertIs(out['loop_closed'], True)
         self.assertEqual(out['chain_sha256'], bill.endorse_hop_digest(hops[2]))
-        self.assertEqual(out['plugin'], 'gitbills 0.6.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.7.0')
 
 
 class AtomicIssueBillVerification(unittest.TestCase):
@@ -120,7 +120,7 @@ class AtomicIssueBillVerification(unittest.TestCase):
         self.assertEqual(out['amount_units'], 150_000)
         self.assertEqual(out['issuer_handle'], 'alice')
         self.assertEqual(out['claimant_handle'], 'bob')
-        self.assertEqual(out['plugin'], 'gitbills 0.6.0')
+        self.assertEqual(out['plugin'], 'gitbills 0.7.0')
         tampered = dict(signed_claim, merge_commit_sha='0' * 40)
         bad = run({'bill': json.dumps({'bill': signed_bill, 'claim': tampered}), 'now_ms': NOW_MS})
         self.assertEqual((bad['ok'], bad['reason']), (False, 'invalid_claim_signature'))
