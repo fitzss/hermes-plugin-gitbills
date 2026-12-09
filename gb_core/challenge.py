@@ -123,7 +123,7 @@ def sign_challenge(fields: dict, secret_key, *, deterministic: bool = False) -> 
         'created_at': fields['created_at'],
     }
     stmt = challenge_statement(rec)
-    rec['signature'] = schnorr_sign(secret_key, stmt.encode('utf-8'), deterministic=deterministic)
+    rec['signature'] = schnorr_sign(stmt, secret_key, deterministic=deterministic)
     return rec
 
 
@@ -144,7 +144,7 @@ def verify_challenge(inp) -> dict:
     sig = ch.get('signature')
     if not isinstance(sig, str) or not _SIG_RE.match(sig):
         return {'protocol': CHALLENGE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
-    if not schnorr_verify(ch['challenger_pubkey'], stmt.encode('utf-8'), sig):
+    if not schnorr_verify(sig, stmt, ch['challenger_pubkey']):
         return {'protocol': CHALLENGE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
     out = dict(ch)
     out['ok'] = True

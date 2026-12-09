@@ -401,7 +401,7 @@ def sign_residual_settlement(fields: dict, secret_key, *, deterministic: bool = 
         'settled_at': fields['settled_at'],
     }
     stmt = residual_settle_statement(rec)
-    rec['signature'] = schnorr_sign(secret_key, stmt.encode('utf-8'), deterministic=deterministic)
+    rec['signature'] = schnorr_sign(stmt, secret_key, deterministic=deterministic)
     return rec
 
 
@@ -420,7 +420,7 @@ def verify_residual_settlement(inp) -> dict:
     sig = rec.get('signature')
     if not isinstance(sig, str) or not _SIG_RE.match(sig):
         return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
-    if not schnorr_verify(rec['payer_pubkey'], stmt.encode('utf-8'), sig):
+    if not schnorr_verify(sig, stmt, rec['payer_pubkey']):
         return {'protocol': RESIDUAL_SETTLE_PROTOCOL, 'ok': False, 'reason': 'invalid_signature'}
     out = dict(rec)
     out['ok'] = True
