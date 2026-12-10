@@ -22,6 +22,7 @@ None of them writes a file, runs a shell, changes git state or sends anything bu
 those carry no credentials.
 """
 import json
+import urllib.parse
 import os
 import re
 import stat
@@ -397,9 +398,48 @@ VERIFY_OBSERVATION_SCHEMA = {
     },
 }
 
+_PR_URL_RE = re.compile(
+    r'^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})/pull/([1-9][0-9]{0,9})\Z'
+)
+_PR_REF_RE = re.compile(
+    r'^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})#([1-9][0-9]{0,9})\Z'
+)
+_LOGIN_RE = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z')
+_BILL_ID_RE = re.compile(r'^gbw_[0-9a-f]{16}\Z')
+_OBS_ID_RE = re.compile(r'^gbo_[0-9a-f]{8,64}\Z')
+_SHA40_RE = re.compile(r'^[0-9a-f]{40}\Z')
+
+SUBMIT_WORK_PROOF_SCHEMA = {
+    'name': 'gitbills_submit_work_proof',
+    'description': (
+        'Claim a native or cross-repo GitBills Work Bill with execution proof via '
+        'POST /pilot/v1/gitbills/work/submit using bounded no-redirect stdlib HTTP (or offline dry_run preview). '
+        'Validates pr_url, contributor_login, bill_id (gbw_), observation_id (gbo_), commit_sha, summary, and origin '
+        'strictly before any network request, and sends no credentials.'
+    ),
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'pr_url': {'type': 'string',
+                       'description': 'GitHub PR URL (https://github.com/OWNER/REPO/pull/N) or OWNER/REPO#N.'},
+            'contributor_login': {'type': 'string', 'description': 'GitHub username of the contributor.'},
+            'bill_id': {'type': 'string', 'description': 'Optional Work Bill ID (gbw_<16-hex>).'},
+            'observation_id': {'type': 'string', 'description': 'Optional sandbox observation ID (gbo_<hex>).'},
+            'commit_sha': {'type': 'string', 'description': 'Optional 40-char lowercase hex commit SHA.'},
+            'summary': {'type': 'string', 'description': 'Optional concise work summary (printable ASCII).'},
+            'origin': {'type': 'string',
+                       'description': 'Optional GitBills origin (default https://gitbills.com; HTTPS or loopback).'},
+            'dry_run': {'type': 'boolean',
+                        'description': 'If true, validate and return request preview without any network call.'},
+        },
+        'required': ['pr_url', 'contributor_login'],
+        'additionalProperties': False,
+    },
+}
+
 SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA, VERIFY_BILL_SCHEMA, CLEAR_SCHEMA,
            WORK_FEED_SCHEMA, PAR_SCORECARD_SCHEMA, OBSERVATORY_SCHEMA, HOUSES_SCHEMA, PEER_REVIEWS_SCHEMA,
-           POST_BOUNTY_SCHEMA, VERIFY_OBSERVATION_SCHEMA)
+           POST_BOUNTY_SCHEMA, VERIFY_OBSERVATION_SCHEMA, SUBMIT_WORK_PROOF_SCHEMA)
 TOOL_NAMES = tuple(s['name'] for s in SCHEMAS)
 
 
@@ -926,6 +966,145 @@ def post_bounty_tool(args, site=None) -> dict:
     }
 
 
+def _clean_submit_origin(raw) -> str:
+    if raw is None:
+        return remote.GITBILLS_ORIGIN
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 256:
+        raise _BadArguments('origin must be a valid https:// or loopback http:// URL.')
+    s = raw.strip().rstrip('/')
+    if not _PRINTABLE_ASCII_RE.match(s) or any(c.isspace() for c in s):
+        raise _BadArguments('origin must be printable ASCII without whitespace.')
+    parts = urllib.parse.urlsplit(s)
+    if parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/'):
+        raise _BadArguments('origin must not include credentials, path, query, or fragment.')
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or '').lower()
+    if not host:
+        raise _BadArguments('origin must include a hostname.')
+    if scheme == 'https':
+        return '%s://%s' % (scheme, parts.netloc)
+    if scheme == 'http' and host in ('127.0.0.1', 'localhost', '::1'):
+        return '%s://%s' % (scheme, parts.netloc)
+    raise _BadArguments('origin must use https:// (or http:// for loopback 127.0.0.1/localhost/::1 only).')
+
+
+def submit_work_proof_tool(args, site=None) -> dict:
+    raw_pr = _text_arg(args, 'pr_url', max_chars=256)
+    if not raw_pr:
+        raise _BadArguments('pr_url must match https://github.com/OWNER/REPO/pull/N or OWNER/REPO#N.')
+    s_pr = raw_pr.strip()
+    m = _PR_URL_RE.match(s_pr) or _PR_REF_RE.match(s_pr)
+    if not m:
+        raise _BadArguments('pr_url must match https://github.com/OWNER/REPO/pull/N or OWNER/REPO#N.')
+    owner, repo_name, pr_num = m.group(1), m.group(2), int(m.group(3))
+    repo = '%s/%s' % (owner, repo_name)
+    canonical_pr_url = 'https://github.com/%s/pull/%d' % (repo, pr_num)
+
+    raw_login = _text_arg(args, 'contributor_login', max_chars=80)
+    if not raw_login or not _LOGIN_RE.match(raw_login.strip()) or '--' in raw_login.strip():
+        raise _BadArguments('contributor_login must be a valid GitHub username.')
+    login = raw_login.strip()
+
+    bill_id = _text_arg(args, 'bill_id', max_chars=64)
+    if bill_id is not None:
+        bill_id = bill_id.strip()
+        if not _BILL_ID_RE.match(bill_id):
+            raise _BadArguments('bill_id must match gbw_<16-hex>.')
+
+    obs_id = _text_arg(args, 'observation_id', max_chars=80)
+    if obs_id is not None:
+        obs_id = obs_id.strip()
+        if not _OBS_ID_RE.match(obs_id):
+            raise _BadArguments('observation_id must match gbo_<hex>.')
+
+    commit_sha = _text_arg(args, 'commit_sha', max_chars=64)
+    if commit_sha is not None:
+        commit_sha = commit_sha.strip()
+        if not _SHA40_RE.match(commit_sha):
+            raise _BadArguments('commit_sha must be a 40-character lowercase hex SHA.')
+
+    summary = _text_arg(args, 'summary', max_chars=512)
+    if summary is not None:
+        summary = summary.strip()
+        if not summary or len(summary) > 512 or not _PRINTABLE_ASCII_RE.match(summary):
+            raise _BadArguments('summary must be non-empty printable ASCII (1..512 chars).')
+
+    origin = _clean_submit_origin(args.get('origin'))
+
+    raw_dry = args.get('dry_run', False)
+    if not isinstance(raw_dry, bool):
+        raise _BadArguments('dry_run must be a boolean.')
+
+    payload = {
+        'pr_url': canonical_pr_url,
+        'repo': repo,
+        'pr_number': pr_num,
+        'contributor_login': login,
+    }
+    if bill_id is not None:
+        payload['bill_id'] = bill_id
+    if obs_id is not None:
+        payload['observation_id'] = obs_id
+    if commit_sha is not None:
+        payload['commit_sha'] = commit_sha
+    if summary is not None:
+        payload['summary'] = summary
+
+    endpoint = '%s/pilot/v1/gitbills/work/submit' % origin
+    passport_url = '%s/%s' % (origin, login)
+    if raw_dry:
+        return {
+            'ok': True,
+            'dry_run': True,
+            'protocol': 'gitbills-work-claim/1',
+            'status': 'dry_run',
+            'endpoint': endpoint,
+            'payload': payload,
+            'claim_id': '',
+            'tx_url': '',
+            'upstream_pr_markdown': '',
+            'passport_url': passport_url,
+        }
+
+    client = site or remote.GitBillsSite()
+    if site is None:
+        client.origin = origin
+    r = client.post('/pilot/v1/gitbills/work/submit', payload)
+    if r['status'] not in (200, 201):
+        remote.gitbills_fail(r, 'work proof submission')
+    body = r['json']
+    if not isinstance(body, dict):
+        raise GitBillsError('invalid_response', 'gitbills.com answered without a JSON object.')
+    claim_id = ''
+    for k in ('claim_id', 'id'):
+        if isinstance(body.get(k), str) and body[k].strip():
+            claim_id = body[k].strip()
+            break
+    status = body.get('status') if isinstance(body.get('status'), str) and body['status'].strip() else (
+        'proven' if obs_id else 'proof_pending'
+    )
+    tx_url = body.get('tx_url') if isinstance(body.get('tx_url'), str) else ''
+    upstream_md = body.get('upstream_pr_markdown') if isinstance(body.get('upstream_pr_markdown'), str) else ''
+    resp_passport = body.get('passport_url') if isinstance(body.get('passport_url'), str) and body['passport_url'].strip() else passport_url
+    return {
+        'ok': True,
+        'dry_run': False,
+        'protocol': 'gitbills-work-claim/1',
+        'claim_id': claim_id,
+        'status': status,
+        'tx_url': tx_url,
+        'upstream_pr_markdown': upstream_md,
+        'passport_url': resp_passport,
+        'pr_url': canonical_pr_url,
+        'repo': repo,
+        'pr_number': pr_num,
+        'contributor_login': login,
+        'bill_id': bill_id or (body.get('bill_id') if isinstance(body.get('bill_id'), str) else None),
+        'observation_id': obs_id,
+        'commit_sha': commit_sha,
+    }
+
+
 def verify_observation_tool(args) -> dict:
     raw = args.get('observation')
     if isinstance(raw, str):
@@ -982,6 +1161,8 @@ def run(name, args, session_cwd=None, confine=True) -> dict:
             out = post_bounty_tool(args)
         elif name == 'gitbills_verify_observation':
             out = verify_observation_tool(args)
+        elif name == 'gitbills_submit_work_proof':
+            out = submit_work_proof_tool(args)
         else:
             raise _BadArguments('No such tool: %s.' % display_text(name, 60))
         out.setdefault('ok', True)

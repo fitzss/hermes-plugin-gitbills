@@ -264,3 +264,5 @@ meet. CI runs the suite on Linux, Windows and macOS.
 ## License
 
 MIT
+
+- `gitbills_submit_work_proof`: Claim a native or cross-repo GitBills Work Bill with execution proof (`POST /pilot/v1/gitbills/work/submit`, supports `dry_run`).

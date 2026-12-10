@@ -200,9 +200,10 @@ class GitHub:
     """The public GitHub API for one tool call: every request inside one budget (seconds from now), with the count of
     requests made and the last rate-limit headers GitHub sent."""
 
-    def __init__(self, budget_s=BUDGET_S, opener=None):
+    def __init__(self, budget_s=BUDGET_S, opener=None, origin=None):
         self.deadline = time.monotonic() + max(0.0, budget_s)
         self.opener = opener if opener is not None else DEFAULT_OPENER
+        self.origin = origin if origin is not None else GITBILLS_ORIGIN
         self.requests = 0
         self.rate = {}
 
@@ -277,7 +278,7 @@ class GitBillsSite:
             fail('timeout', 'No time was left for another gitbills.com request in this call.')
         self.requests += 1                                # every request sent counts, answered or not
         try:
-            return request_json(GITBILLS_ORIGIN + path, min(TIMEOUT_S, left), max_bytes, self.opener,
+            return request_json(getattr(self, 'origin', GITBILLS_ORIGIN) + path, min(TIMEOUT_S, left), max_bytes, self.opener,
                                 _gitbills_headers())
         except GitBillsError as e:
             if e.code == 'redirected':
@@ -298,7 +299,7 @@ class GitBillsSite:
         hdrs['Content-Type'] = 'application/json'
         body = json.dumps(payload, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
         try:
-            return request_json(GITBILLS_ORIGIN + path, min(TIMEOUT_S, left), max_bytes, self.opener,
+            return request_json(getattr(self, 'origin', GITBILLS_ORIGIN) + path, min(TIMEOUT_S, left), max_bytes, self.opener,
                                 hdrs, method='POST', data=body)
         except GitBillsError as e:
             if e.code == 'redirected':
