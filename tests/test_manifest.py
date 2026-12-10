@@ -46,7 +46,7 @@ class Manifest(unittest.TestCase):
                                                         'gitbills_work_feed', 'gitbills_par_scorecard',
                                                         'gitbills_observatory', 'gitbills_houses',
                                                         'gitbills_peer_reviews', 'gitbills_post_bounty',
-                                                        'gitbills_verify_observation'])
+                                                        'gitbills_verify_observation', 'gitbills_submit_work_proof'])
         self.assertEqual(self.block('provides_tools'), list(tools.TOOL_NAMES))
         self.assertEqual(self.block('provides_hooks'), ['pre_tool_call'])
         self.assertEqual(self.block('provides_middleware'), [])

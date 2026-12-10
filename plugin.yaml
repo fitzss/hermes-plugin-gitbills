@@ -42,6 +42,7 @@ provides_tools:
   - gitbills_peer_reviews
   - gitbills_post_bounty
   - gitbills_verify_observation
+  - gitbills_submit_work_proof
 provides_hooks:
   - pre_tool_call
 provides_middleware: []
