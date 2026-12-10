@@ -25,7 +25,7 @@ class Skill(unittest.TestCase):
     def test_frontmatter(self):
         self.assertTrue(self.text.startswith('---\n'))
         self.assertEqual(self.fields['name'], 'gitbills')
-        self.assertEqual(self.fields['version'], '0.8.0')
+        self.assertEqual(self.fields['version'], '0.9.0')
         description = self.fields['description'].strip('"')
         self.assertLessEqual(len(description), 60)
         self.assertTrue(description.endswith('.'))

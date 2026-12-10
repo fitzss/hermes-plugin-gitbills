@@ -1,5 +1,5 @@
 name: gitbills
-version: 0.8.0
+version: 0.9.0
 description: >-
   GitBills for Hermes: a pre-PR guardrail and eleven read-only tools for pull requests, execution attestations,
   observations, challenges, reciprocal verification requests, independent adversarial peer reviews, federated

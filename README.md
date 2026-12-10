@@ -208,7 +208,7 @@ What this plugin does on your machine and on the network, all of it:
   `gitbills_par_scorecard`, `gitbills_observatory`, `gitbills_houses` (`action='list'`) and `gitbills_peer_reviews`
   (`action='list_requests'` or `action='list_reviews'`) send public GET requests under `/pilot/v1/gitbills/` on
   `https://gitbills.com`. Each request is a plain GET without credentials, carrying the
-  User-Agent `gitbills-hermes-plugin/0.8.0`; the target host
+  User-Agent `gitbills-hermes-plugin/0.9.0`; the target host
   sees your IP address, as with any visit. Redirects are refused, each answer is capped (256 KB for a file, 2 MB for
   JSON lists, 12 MB for the pull request list) and each request ends within 8 seconds (20 for one tool call). Without
   credentials GitHub allows 60 requests an hour per IP address and 10 searches a minute. No host other than

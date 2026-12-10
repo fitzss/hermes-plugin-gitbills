@@ -40,7 +40,7 @@ class Wiring(unittest.TestCase):
         setup_fn(parser)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(handler_fn(parser.parse_args(['status'])), 0)
-        self.assertIn('GitBills for Hermes 0.8.0', out.getvalue())
+        self.assertIn('GitBills for Hermes 0.9.0', out.getvalue())
 
     def test_no_subcommand_prints_usage(self):
         code, out, _ = run()

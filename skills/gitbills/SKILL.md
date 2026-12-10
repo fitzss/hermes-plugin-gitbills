@@ -1,7 +1,7 @@
 ---
 name: gitbills
 description: "Check a branch offline before opening a pull request."
-version: 0.8.0
+version: 0.9.0
 author: GitBills
 license: MIT
 platforms: [linux, macos, windows]

@@ -190,7 +190,7 @@ class OfflinePeerReviewVerification(unittest.TestCase):
             self.assertEqual((out['protocol'], out['kind'], out['review_request_id'], out['repo'], out['reward_units'],
                               out['plugin']),
                              ('gitbills-review-request/1', 'review_request', 'gbrv_0123456789abcdef',
-                              'pytest-dev/pytest', 40_000, 'gitbills 0.8.0'))
+                              'pytest-dev/pytest', 40_000, 'gitbills 0.9.0'))
             self.assertEqual(out['tx_url'], 'https://gitbills.com/tx/gbrv_0123456789abcdef')
             self.assertEqual(out['badge_url'], 'https://gitbills.com/badge/tx/gbrv_0123456789abcdef.svg')
         for out in (rev_t, rev_b):
@@ -198,7 +198,7 @@ class OfflinePeerReviewVerification(unittest.TestCase):
             self.assertEqual((out['protocol'], out['kind'], out['review_id'], out['verdict'], out['finding_count'],
                               out['plugin']),
                              ('gitbills-review/1', 'review', 'gbrr_fedcba9876543210', 'changes_requested', 4,
-                              'gitbills 0.8.0'))
+                              'gitbills 0.9.0'))
             self.assertEqual(out['tx_url'], 'https://gitbills.com/tx/gbrr_fedcba9876543210')
         for out in (bun_t, bun_b):
             self.assertTrue(out['ok'], out)
@@ -319,7 +319,7 @@ class RemotePeerReviewsToolAndCli(unittest.TestCase):
         self.assertTrue(req_out['ok'], req_out)
         self.assertEqual((req_out['protocol'], req_out['source'], req_out['request_count'],
                           req_out['gitbills_requests'], req_out['plugin']),
-                         ('gitbills-review-requests/1', 'review-requests', 1, 1, 'gitbills 0.8.0'))
+                         ('gitbills-review-requests/1', 'review-requests', 1, 1, 'gitbills 0.9.0'))
         self.assertEqual(fake1.paths(), ['/pilot/v1/gitbills/review-requests'])
         self.assertIn('status=open', fake1.requests[0].full_url)
         self.assertIn('requester=alice', fake1.requests[0].full_url)
