@@ -40,6 +40,8 @@ provides_tools:
   - gitbills_observatory
   - gitbills_houses
   - gitbills_peer_reviews
+  - gitbills_post_bounty
+  - gitbills_verify_observation
 provides_hooks:
   - pre_tool_call
 provides_middleware: []
