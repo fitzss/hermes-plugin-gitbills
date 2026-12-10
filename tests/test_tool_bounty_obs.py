@@ -108,41 +108,46 @@ class PostBountyAndVerifyObsTests(unittest.TestCase):
         self.assertEqual(r4['error']['code'], 'redirected')
 
     def test_verify_observation_offline_valid_tampered_and_bad_invariants(self):
+        import hashlib
         priv = '11' * 32
         pub = schnorr.derive_public_key(priv)
+        test_files = ['tests/test_a.py']
+        test_cmd = 'pytest -q'
+        tf_sha = hashlib.sha256('\n'.join(test_files).encode('utf-8')).hexdigest()
+        cmd_sha = hashlib.sha256(test_cmd.encode('utf-8')).hexdigest()
         obs = {
             'protocol': observatory.OBSERVATION_PROTOCOL,
+            'network': 'gitbills-mainnet-pilot',
             'observation_id': 'gbo_0123456789abcdef',
-            'repo': 'fitzss/gitbills',
-            'pr_number': 41,
-            'head_sha': 'a' * 40,
-            'base_sha': 'b' * 40,
-            'diff_sha256': 'c' * 64,
-            'test_files_sha256': 'd' * 64,
-            'command_sha256': 'e' * 64,
-            'ecosystem': 'python',
-            'sandbox_mode': 'bwrap-no-net',
-            'base_exit_code': 1,
-            'head_exit_code': 0,
-            'verdict': 'proven',
-            'agent_slug': 'codex',
             'observer_handle': 'foredstudio',
             'observer_pubkey': pub,
-            'observed_at': '2026-12-10T16:00:00Z',
+            'repo': 'fitzss/gitbills',
+            'pr_number': 41,
+            'base_sha': 'b' * 40,
+            'head_sha': 'a' * 40,
+            'diff_sha256': 'c' * 64,
+            'test_files': test_files,
+            'test_files_sha256': tf_sha,
+            'test_command': test_cmd,
+            'command_sha256': cmd_sha,
+            'sandbox_mode': 'bwrap-no-net',
+            'verdict': 'proven',
+            'fail_before_exit': 1,
+            'pass_after_exit': 0,
+            'risk_grade': 'A',
+            'created_at': '2026-12-10T16:00:00Z',
         }
         stmt = observatory.observation_statement(obs)
         obs['signature'] = schnorr.schnorr_sign(stmt, priv, deterministic=True)
 
         res = tools.run('gitbills_verify_observation', {'observation': json.dumps(obs)})
         self.assertTrue(res['ok'], res)
-        self.assertTrue(res['valid'], res)
         self.assertEqual(res['verdict'], 'proven')
 
         tampered = dict(obs)
         tampered['pr_number'] = 999
         res_bad = tools.run('gitbills_verify_observation', {'observation': json.dumps(tampered)})
-        self.assertTrue(res_bad['ok'])
-        self.assertFalse(res_bad['valid'])
+        self.assertFalse(res_bad['ok'])
 
         bad_json = tools.run('gitbills_verify_observation', {'observation': '{not-json'})
         self.assertFalse(bad_json['ok'])
