@@ -345,8 +345,61 @@ PEER_REVIEWS_SCHEMA = {
         'additionalProperties': False,
     },
 }
+
+POST_BOUNTY_ECOSYSTEMS = ('python', 'js', 'ts', 'go', 'rust', 'js+python', 'lua', 'other')
+_ISSUE_URL_RE = re.compile(
+    r'^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})/issues/([1-9][0-9]{0,9})\Z'
+)
+_PRINTABLE_ASCII_RE = re.compile(r'^[\x20-\x7e]+\Z')
+
+POST_BOUNTY_SCHEMA = {
+    'name': 'gitbills_post_bounty',
+    'description': (
+        'Register a public GitHub issue on the GitBills cross-repo Work Bill board via '
+        'POST /pilot/v1/gitbills/work/register with bounded no-redirect stdlib HTTP. Validates issue_url '
+        '(https://github.com/OWNER/REPO/issues/N), reward_credits (1..10000), acceptance_cmd, and ecosystem locally '
+        'before making any network request, and sends no credentials.'
+    ),
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'issue_url': {'type': 'string',
+                          'description': 'GitHub issue URL (https://github.com/OWNER/REPO/issues/N).'},
+            'reward_credits': {'type': 'integer',
+                               'description': 'Bounty reward in credits (integer 1..10000, default 5).'},
+            'acceptance_cmd': {'type': 'string', 'description': 'Optional acceptance test command (printable ASCII).'},
+            'ecosystem': {'type': 'string',
+                          'description': 'Optional ecosystem (python, js, ts, go, rust, lua, other).'},
+            'handle': {'type': 'string', 'description': 'Optional contributor or maintainer handle.'},
+        },
+        'required': ['issue_url'],
+        'additionalProperties': False,
+    },
+}
+
+VERIFY_OBSERVATION_SCHEMA = {
+    'name': 'gitbills_verify_observation',
+    'description': (
+        'Verify a signed gitbills-observation/1 (gbo_...) sandbox execution observation offline with zero '
+        'network calls. Reconstructs the exact 18-line canonical statement, verifies the BIP-340 secp256k1 Schnorr '
+        'signature, and enforces verdict and base/head exit-code invariants (proven, tautological_test, fix_failed).'
+    ),
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'observation': {
+                'type': 'string',
+                'description': 'JSON string of a signed gitbills-observation/1 (gbo_...) payload to verify offline.',
+            },
+        },
+        'required': ['observation'],
+        'additionalProperties': False,
+    },
+}
+
 SCHEMAS = (PREFLIGHT_SCHEMA, POLICY_SCHEMA, TRIAGE_SCHEMA, STANDING_SCHEMA, VERIFY_BILL_SCHEMA, CLEAR_SCHEMA,
-           WORK_FEED_SCHEMA, PAR_SCORECARD_SCHEMA, OBSERVATORY_SCHEMA, HOUSES_SCHEMA, PEER_REVIEWS_SCHEMA)
+           WORK_FEED_SCHEMA, PAR_SCORECARD_SCHEMA, OBSERVATORY_SCHEMA, HOUSES_SCHEMA, PEER_REVIEWS_SCHEMA,
+           POST_BOUNTY_SCHEMA, VERIFY_OBSERVATION_SCHEMA)
 TOOL_NAMES = tuple(s['name'] for s in SCHEMAS)
 
 
@@ -803,6 +856,91 @@ def peer_reviews_tool(args, site=None) -> dict:
                          limit=limit)
 
 
+def post_bounty_tool(args, site=None) -> dict:
+    raw_url = _text_arg(args, 'issue_url', max_chars=256)
+    if not raw_url:
+        raise _BadArguments('issue_url must match https://github.com/OWNER/REPO/issues/N.')
+    m = _ISSUE_URL_RE.match(raw_url.strip())
+    if not m:
+        raise _BadArguments('issue_url must match https://github.com/OWNER/REPO/issues/N.')
+    repo = '%s/%s' % (m.group(1), m.group(2))
+    issue_number = int(m.group(3))
+    canonical_url = 'https://github.com/%s/issues/%d' % (repo, issue_number)
+    raw_cr = args.get('reward_credits', 5)
+    if isinstance(raw_cr, bool) or not isinstance(raw_cr, int) or raw_cr < 1 or raw_cr > 10000:
+        raise _BadArguments('reward_credits must be an integer between 1 and 10000.')
+    cmd = _text_arg(args, 'acceptance_cmd', max_chars=512)
+    if cmd is not None:
+        cmd = cmd.strip()
+        if not cmd or len(cmd) > 512 or not _PRINTABLE_ASCII_RE.match(cmd):
+            raise _BadArguments('acceptance_cmd must be non-empty printable ASCII (1..512 chars).')
+    eco = _text_arg(args, 'ecosystem', max_chars=32)
+    if eco is not None:
+        eco = eco.strip()
+        if eco not in POST_BOUNTY_ECOSYSTEMS:
+            raise _BadArguments('ecosystem must be one of: %s.' % ', '.join(POST_BOUNTY_ECOSYSTEMS))
+    raw_handle = _text_arg(args, 'handle', max_chars=80)
+    handle = feed.clean_handle(raw_handle, 'handle') if raw_handle is not None and raw_handle.strip() else None
+    payload = {
+        'issue_url': canonical_url,
+        'repo': repo,
+        'issue_number': issue_number,
+        'credits': raw_cr,
+    }
+    if cmd is not None:
+        payload['cmd'] = cmd
+    if eco is not None:
+        payload['ecosystem'] = eco
+    if handle is not None:
+        payload['handle'] = handle
+    client = site or remote.GitBillsSite()
+    r = client.post('/pilot/v1/gitbills/work/register', payload)
+    if r['status'] not in (200, 201):
+        remote.gitbills_fail(r, 'work bounty registration')
+    body = r['json']
+    if not isinstance(body, dict):
+        raise GitBillsError('invalid_response', 'gitbills.com answered without a JSON object.')
+    bill_id = ''
+    for k in ('bill_id', 'work_bill_id', 'id'):
+        if isinstance(body.get(k), str) and body[k].strip():
+            bill_id = body[k].strip()
+            break
+    status = body.get('status') if isinstance(body.get('status'), str) and body['status'].strip() else (
+        'created' if r['status'] == 201 else 'registered'
+    )
+    return {
+        'ok': True,
+        'protocol': 'gitbills-work-bill/1',
+        'status': status,
+        'bill_id': bill_id,
+        'issue_url': canonical_url,
+        'repo': repo,
+        'issue_number': issue_number,
+        'reward_credits': raw_cr,
+        'acceptance_cmd': cmd,
+        'ecosystem': eco,
+        'handle': handle,
+        'already_exists': body.get('already_exists') if isinstance(body.get('already_exists'), bool) else (
+            r['status'] == 200
+        ),
+    }
+
+
+def verify_observation_tool(args) -> dict:
+    raw = args.get('observation')
+    if isinstance(raw, str):
+        if not raw.strip() or len(raw) > 262144:
+            raise _BadArguments('observation must be a non-empty JSON string (at most 256 KB).')
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            raise _BadArguments('observation must be valid JSON.')
+    elif isinstance(raw, dict):
+        parsed = raw
+    else:
+        raise _BadArguments('observation must be a JSON string or object.')
+    return verify_observation(parsed)
+
 def error_payload(e) -> dict:
     if isinstance(e, GitBillsError):
         return {'ok': False, 'error': {'code': e.code, 'message': display_text(e.message, 600)}}
@@ -840,6 +978,10 @@ def run(name, args, session_cwd=None, confine=True) -> dict:
             out = houses_tool(args)
         elif name == 'gitbills_peer_reviews':
             out = peer_reviews_tool(args)
+        elif name == 'gitbills_post_bounty':
+            out = post_bounty_tool(args)
+        elif name == 'gitbills_verify_observation':
+            out = verify_observation_tool(args)
         else:
             raise _BadArguments('No such tool: %s.' % display_text(name, 60))
         out.setdefault('ok', True)

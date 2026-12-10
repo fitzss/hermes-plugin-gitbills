@@ -84,7 +84,7 @@ class Status(unittest.TestCase):
         self.assertIn('uvx --from gitbills==0.7.0 gitbills preflight --base origin/main', out)
         self.assertIn('gitbills_preflight, gitbills_policy, gitbills_triage, gitbills_standing, gitbills_verify_bill, '
                       'gitbills_clear, gitbills_work_feed, gitbills_par_scorecard, gitbills_observatory, '
-                      'gitbills_houses, gitbills_peer_reviews', out)
+                      'gitbills_houses, gitbills_peer_reviews, gitbills_post_bounty, gitbills_verify_observation', out)
         self.assertIn('api.github.com and gitbills.com only', out)
         self.assertIn('pre-PR guardrail: on', run('status')[1])
         self.assertIn('pre-PR guardrail: on', run('status', ctx=Ctx(raises=True))[1])

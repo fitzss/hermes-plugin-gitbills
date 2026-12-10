@@ -133,12 +133,13 @@ def _gitbills_headers():
     return {'User-Agent': USER_AGENT, 'Accept': 'application/json'}
 
 
-def request_json(url, timeout_s=TIMEOUT_S, max_bytes=MAX_JSON_BYTES, opener=None, headers=None) -> dict:
-    """One bounded GET: {'status', 'json' (None when the answer is no JSON), 'headers' (RATE_HEADERS present)}.
-    headers: the request's headers (default: GitHub's). Raises GitBillsError: timeout, network_error, redirected,
+def request_json(url, timeout_s=TIMEOUT_S, max_bytes=MAX_JSON_BYTES, opener=None, headers=None,
+                 method='GET', data=None) -> dict:
+    """One bounded HTTP JSON call: {'status', 'json' (None when not JSON), 'headers' (RATE_HEADERS present)}.
+    headers: request headers (default: GitHub's). Raises GitBillsError: timeout, network_error, redirected,
     response_too_large."""
     host = urlsplit(url).netloc
-    req = urllib.request.Request(url, headers=dict(headers or _github_headers()), method='GET')
+    req = urllib.request.Request(url, data=data, headers=dict(headers or _github_headers()), method=method)
     watch = _Watch(timeout_s)
     try:
         try:
@@ -278,6 +279,27 @@ class GitBillsSite:
         try:
             return request_json(GITBILLS_ORIGIN + path, min(TIMEOUT_S, left), max_bytes, self.opener,
                                 _gitbills_headers())
+        except GitBillsError as e:
+            if e.code == 'redirected':
+                fail('redirected', 'gitbills.com answered with a redirect, which is refused.')
+            raise
+
+    def post(self, path, payload, max_bytes=MAX_JSON_BYTES) -> dict:
+        """POST JSON to GITBILLS_ORIGIN + path under GITBILLS_READ_PREFIX with no redirects and bounded read."""
+        part = path.split('?', 1)[0] if isinstance(path, str) else ''
+        if (not isinstance(path, str) or not _PATH_RE.match(path) or not path.startswith(GITBILLS_READ_PREFIX)
+                or '//' in path or '%' in part or '/../' in part or '/./' in part or part.endswith(('/..', '/.'))):
+            fail('invalid_request', 'Not a GitBills API path.')
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            fail('timeout', 'No time was left for another gitbills.com request in this call.')
+        self.requests += 1
+        hdrs = dict(_gitbills_headers())
+        hdrs['Content-Type'] = 'application/json'
+        body = json.dumps(payload, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+        try:
+            return request_json(GITBILLS_ORIGIN + path, min(TIMEOUT_S, left), max_bytes, self.opener,
+                                hdrs, method='POST', data=body)
         except GitBillsError as e:
             if e.code == 'redirected':
                 fail('redirected', 'gitbills.com answered with a redirect, which is refused.')
