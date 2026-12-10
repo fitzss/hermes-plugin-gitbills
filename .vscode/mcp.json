@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "gitbills": {
+      "type": "http",
+      "url": "https://gitbills.com/mcp"
+    }
+  }
+}
